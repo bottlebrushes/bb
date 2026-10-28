@@ -36,6 +36,10 @@ import {
   truncateSourceCode,
   type SourceCodeTruncation,
 } from "./source-code-budget";
+import {
+  SOURCE_CODE_WRAP_CSS,
+  applySourceCodeWrapIndents,
+} from "./source-code-wrap-indent";
 import type { BbSourceCodeProps } from "./code-rendering";
 
 interface SourceCodeWorkerPoolStats {
@@ -273,6 +277,9 @@ function BbSourceCode({
       themeType: preferredTheme,
       theme: codeTheme,
       overflow,
+      unsafeCSS: SOURCE_CODE_WRAP_CSS,
+      onPostRender:
+        overflow === "wrap" ? applySourceCodeWrapIndents : undefined,
       disableFileHeader: true,
       enableGutterUtility: onSelectionAddToChat !== undefined,
       enableLineSelection:
