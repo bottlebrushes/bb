@@ -5200,6 +5200,58 @@ describe("acp bridge", () => {
     },
   );
 
+  it("restores a released session when the runtime still sends it a turn", async () => {
+    const readyFile = join(workspaceDir, "agent-ready");
+    const requestLog = join(workspaceDir, "requests.jsonl");
+    const { bbThreadId, providerThreadId } = await startThread({
+      envVars: {
+        FAKE_ACP_LOAD_SESSION: "1",
+        FAKE_ACP_READY_FILE: readyFile,
+        FAKE_ACP_REQUEST_LOG: requestLog,
+      },
+    });
+    await waitForResponse(
+      sendTurnRequest("turn/start", providerThreadId, {
+        input: [{ type: "text", text: "before", mentions: [] }],
+      }),
+    );
+    expect(await waitForTurnCompleted()).toMatchObject({ status: "completed" });
+
+    const stopId = sendRequest("thread/stop", {
+      threadId: bbThreadId,
+      providerThreadId,
+      intent: "release",
+      activeTurnId: null,
+    });
+    expect((await waitForResponse(stopId)).result).toEqual({ ok: true });
+    await waitForAgentExit(readyFile);
+
+    const completionCount = threadEventsOfType("turn/completed").length;
+    const response = await waitForResponse(
+      sendTurnRequest("turn/start", providerThreadId, {
+        input: [{ type: "text", text: "after", mentions: [] }],
+      }),
+    );
+    expect(response.error).toBeUndefined();
+    expect(
+      await waitFor(
+        () => threadEventsOfType("turn/completed")[completionCount],
+        "restored turn completion",
+      ),
+    ).toMatchObject({ status: "completed" });
+    expect(agentMessageTexts()).toContain("echo:after");
+    expect(
+      loggedAcpRequests(requestLog).filter(
+        (request) => request.method === "session/load",
+      ),
+    ).toHaveLength(1);
+    expect(notifications("session/replaced").at(-1)?.params).toMatchObject({
+      threadId: bbThreadId,
+      providerThreadId,
+      contextLost: false,
+    });
+  });
+
   it.skipIf(process.platform === "win32")(
     "fails the interrupted turn and accepts the next message while an exited agent's process tree is still being cleaned up",
     async () => {

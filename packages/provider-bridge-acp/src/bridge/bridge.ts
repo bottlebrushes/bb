@@ -286,7 +286,7 @@ function createBridgeAgentConnection(
 const bbThreadIdByProviderThreadId = new Map<string, string>();
 const unrestoredThreads = new Map<
   string,
-  { construction: AcpSessionParams; providerThreadId: string }
+  { construction: AcpSessionParams; providerThreadId: string; reason: string }
 >();
 const pendingRuntimeRequests = new Map<
   number,
@@ -3574,6 +3574,8 @@ async function rebuildAgentSession(
     unrestoredThreads.set(session.bbThreadId, {
       construction,
       providerThreadId: previousProviderThreadId,
+      reason:
+        "The ACP agent exited while its session was being restored; the session was restored before continuing.",
     });
     if (continuingTurn) {
       const message = error instanceof Error ? error.message : String(error);
@@ -3614,11 +3616,28 @@ async function restoreUnrestoredThread(
   sendNotification(BRIDGE_NOTIFICATION_METHODS.sessionReplaced, {
     threadId: bbThreadId,
     providerThreadId: replacement.providerThreadId,
-    reason:
-      "The ACP agent exited while its session was being restored; the session was restored before continuing.",
+    reason: unrestored.reason,
     contextLost: replacement.providerThreadId !== unrestored.providerThreadId,
   });
   return replacement;
+}
+
+// The runtime can miss a stop's reply (a host paused mid-request turns it into a
+// timeout) and go on treating the thread as loaded. Its next turn/start then
+// restores the session instead of failing with "No active ACP session".
+function rememberStoppedSession(session: AcpThreadSession): void {
+  if (
+    session.providerThreadId === "" ||
+    sessionsByBbThreadId.has(session.bbThreadId)
+  ) {
+    return;
+  }
+  unrestoredThreads.set(session.bbThreadId, {
+    construction: session.construction,
+    providerThreadId: session.providerThreadId,
+    reason:
+      "The ACP session had been stopped while bb still treated it as loaded; it was restored before continuing.",
+  });
 }
 
 function startCompaction(
@@ -4331,6 +4350,7 @@ async function handleRequest(
         } else {
           await stopSession(session);
         }
+        rememberStoppedSession(session);
       }
       sendResult(request.id, { ok: true });
       return;
