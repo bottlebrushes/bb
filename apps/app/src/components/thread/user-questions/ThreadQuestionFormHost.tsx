@@ -17,6 +17,10 @@ import {
   useIndexedAppCommandHandlers,
 } from "@/components/commands/AppCommandProvider";
 import { useOptionalPaneContext } from "@/views/thread-detail/PaneContext";
+import {
+  MarkdownPreview,
+  type MarkdownThreadMentions,
+} from "@/components/ui/markdown-preview";
 
 const QUESTION_FORM_ACTIONS = [
   "submit",
@@ -24,6 +28,24 @@ const QUESTION_FORM_ACTIONS = [
   "next",
   "cancel",
 ] as const satisfies readonly QuestionFormAction[];
+
+// A question's line breaks are the agent's, as in its messages.
+const PROMPT_THREAD_MENTIONS: MarkdownThreadMentions = {
+  mentions: [],
+  preserveSoftBreaks: true,
+};
+
+/** Agents write questions in markdown: paragraphs, lists, code. */
+function renderQuestionPrompt(prompt: string) {
+  return (
+    <MarkdownPreview
+      content={prompt}
+      className="text-xs"
+      imagePolicy="alt-text"
+      threadMentions={PROMPT_THREAD_MENTIONS}
+    />
+  );
+}
 
 export function ThreadQuestionFormHost({
   children,
@@ -90,6 +112,7 @@ export function ThreadQuestionFormHost({
       ),
       registerChoiceHandler,
       registerActionHandler,
+      renderPrompt: renderQuestionPrompt,
     }),
     [
       actionBindings,

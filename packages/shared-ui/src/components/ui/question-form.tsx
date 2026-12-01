@@ -333,6 +333,7 @@ function QuestionInputBlock({
     maxHeight: FREE_TEXT_MAX_HEIGHT,
   });
   const options = question.options;
+  const { renderPrompt } = useQuestionFormHost();
   const freeTextLabel = `${question.shortLabel} answer`;
 
   useLayoutEffect(() => {
@@ -362,8 +363,12 @@ function QuestionInputBlock({
     <fieldset disabled={disabled} className="min-w-0">
       <legend className="sr-only">{question.prompt}</legend>
       {showPrompt && question.prompt ? (
-        <div className="whitespace-pre-wrap break-words text-xs font-medium text-foreground">
-          {question.prompt}
+        <div className="break-words text-xs text-foreground">
+          {renderPrompt ? (
+            renderPrompt(question.prompt)
+          ) : (
+            <span className="whitespace-pre-wrap">{question.prompt}</span>
+          )}
         </div>
       ) : null}
       {question.required ? null : (

@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 export interface QuestionShortcut {
   label: string;
@@ -17,6 +17,11 @@ export interface QuestionFormHost {
   registerActionHandler: (
     handler: (action: QuestionFormAction) => boolean,
   ) => () => void;
+  /**
+   * Renders a question's text; agents write it in markdown. Without one the
+   * text shows as plain text with its line breaks.
+   */
+  renderPrompt?: (prompt: string) => ReactNode;
 }
 
 const QuestionFormHostContext = createContext<QuestionFormHost>({
