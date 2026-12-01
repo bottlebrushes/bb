@@ -238,7 +238,7 @@ describe("planAcpElicitation", () => {
     expect(plan.payload.questions).toEqual([
       {
         id: "q0",
-        prompt: "Answer 1 question\n\nQuestion 0",
+        prompt: "Question 0",
         shortLabel: "Question 0",
         multiSelect: false,
         options: [
@@ -292,9 +292,49 @@ describe("planAcpElicitation", () => {
         },
       }),
     );
-    expect(plan.payload.questions[0]?.prompt).toBe(
-      "What goes into this change?\nSearch fixes",
+    expect(plan.payload.questions[0]).toMatchObject({
+      prompt: "What goes into this change?",
+      shortLabel: "Search fixes",
+    });
+  });
+
+  it("labels omp's questions with their headers and leaves the count-only message out", () => {
+    const question =
+      "Spec gate. Cause: lead work force-adds X_ACTIVITY to every lead. Fix: delete the forced add. Approve?";
+    const choices = [
+      { const: "Approve", title: "Approve" },
+      { const: "Approve, remove X entirely", title: "Approve, remove X entirely" },
+    ];
+    const plan = questions(
+      planAcpElicitation({
+        sessionId: "s1",
+        mode: "form",
+        message: "Answer 2 questions",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            q0: { type: "string", title: question, description: "Spec+plan", oneOf: choices },
+            q0__other: { type: "string", title: "Other (type your own)" },
+            q1: {
+              type: "string",
+              title: "Rollout target?",
+              description: "Rollout",
+              oneOf: [
+                { const: "No flag", title: "No flag" },
+                { const: "Flag at internal", title: "Flag at internal" },
+              ],
+            },
+            q1__other: { type: "string", title: "Other (type your own)" },
+          },
+        },
+      }),
     );
+    expect(
+      plan.payload.questions.map(({ prompt, shortLabel }) => ({ prompt, shortLabel })),
+    ).toEqual([
+      { prompt: question, shortLabel: "Spec+plan" },
+      { prompt: "Rollout target?", shortLabel: "Rollout" },
+    ]);
   });
 
   it("folds a multi-select and its __other field, returning both the picks and the typed text", () => {

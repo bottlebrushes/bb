@@ -362,7 +362,7 @@ function QuestionInputBlock({
     <fieldset disabled={disabled} className="min-w-0">
       <legend className="sr-only">{question.prompt}</legend>
       {showPrompt && question.prompt ? (
-        <div className="text-xs font-medium text-foreground">
+        <div className="whitespace-pre-wrap break-words text-xs font-medium text-foreground">
           {question.prompt}
         </div>
       ) : null}

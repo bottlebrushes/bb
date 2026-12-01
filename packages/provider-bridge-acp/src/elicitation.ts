@@ -177,6 +177,26 @@ function shownField(
   return field.kind === "choice" ? { kind: "typedChoice", choices } : null;
 }
 
+/** omp's form message for several questions only counts them; the card already says how many. */
+const QUESTION_COUNT_MESSAGE = /^answer \d+ questions?\.?$/iu;
+/** The longest text that reads as a tab label (omp's question headers, e.g. "Rollout"). */
+const MAX_HEADER_LENGTH = 32;
+
+/**
+ * Whether a field's description is really its short header: one line, short,
+ * not a sentence, and shorter than the title. omp sends each question as the
+ * field title and its header as the description, the reverse of JSON Schema's
+ * short title and longer description.
+ */
+function isHeader(description: string, title: string): boolean {
+  return (
+    description.length < title.length &&
+    description.length <= MAX_HEADER_LENGTH &&
+    !description.includes("\n") &&
+    !/[.?!:]$/u.test(description)
+  );
+}
+
 function questionFor(
   name: string,
   schema: AcpJsonObject,
@@ -185,14 +205,23 @@ function questionFor(
   other: OtherCompanion | null,
   message: string | undefined,
 ): PendingInteractionUserQuestionQuestion {
-  const label = readString(schema, "title")?.trim() || name;
+  const title = readString(schema, "title")?.trim() || name;
   const description = readString(schema, "description")?.trim();
+  const header =
+    description !== undefined && isHeader(description, title)
+      ? description
+      : undefined;
   // omp sends a lone question both as the form message and as the field title.
-  const lead = message !== undefined && message !== label ? message : undefined;
+  const lead =
+    message !== undefined &&
+    message !== title &&
+    !QUESTION_COUNT_MESSAGE.test(message)
+      ? message
+      : undefined;
   const lines = [
     ...(lead ? [lead, ""] : []),
-    label,
-    ...(description ? [description] : []),
+    title,
+    ...(description && header === undefined ? [description] : []),
     ...(field.kind === "typedChoice"
       ? [`One of: ${field.choices.map((choice) => choice.label).join(", ")}`]
       : []),
@@ -203,7 +232,7 @@ function questionFor(
   const base = {
     id: name,
     prompt: lines.join("\n"),
-    shortLabel: label,
+    shortLabel: header ?? title,
     required,
   };
   switch (field.kind) {
