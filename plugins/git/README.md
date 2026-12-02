@@ -8,3 +8,5 @@ Owns git status, changed files, diffs and the Diff tab for bb environments. Bund
 - `contract.ts` is the public contract. Core reads it with `pluginId: "bb--git"` for the Commit dialog, the composer branch chip and `bb thread show`, the way any other plugin would.
 
 Viewed marks live in the plugin's own database (`server/viewed.ts`). Upgrading bb hands the marks core used to store to the plugin through its KV storage, and the plugin moves them into that database on its next load.
+
+The same database keeps the last status and file list each environment's reads returned, and the patches of every file whose diff loads automatically (`server/last-known.ts`). A file list that changed starts a background read of the patches the database lacks. When a host call fails with `host_unavailable`, `status`, `files` and `patches` answer from that copy with `stale` set. Rows for deleted environments go with them, and only the 100 most recently saved environments are kept.

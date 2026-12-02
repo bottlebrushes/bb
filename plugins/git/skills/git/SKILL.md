@@ -43,6 +43,12 @@ bb git viewed list|mark|unmark|clear <environment-id> --target <target> ...
   un-view it. `viewed mark` records the current revision unless you pass
   `--revision`; `viewed list --path` takes up to 500 paths. Mutations print
   `{ "ok": true }` with `--json`.
+- The server saves the last status and file lists it read, with the patches
+  of every file whose diff loads automatically, in the plugin's database.
+  While the machine is suspended or disconnected, `status`, `files` and
+  `patch` answer from that copy and `stale` holds the reason and the save
+  time (`stale` is null for a live read). `diff` and `file` still need the
+  machine. Patches you load by hand are saved once read.
 - The old `bb environment status|diff|diff-files|diff-file|diff-patch|branches|diff-viewed`
   commands still run and print the `bb git` command that replaced them. So do
   the deprecated `bb thread show --work-status|--git-diff` flags.

@@ -6,6 +6,7 @@ import {
 import { makeWorkspaceStatus } from "./testing.js";
 import { describe, expect, it, vi } from "vitest";
 import {
+  gitFilesResultSchema,
   gitFilesTag,
   gitPatchKey,
   gitStatusTag,
@@ -13,6 +14,7 @@ import {
 } from "./contract.js";
 import plugin from "./server.js";
 import { VIEWED_MARKS_FROM_CORE_KEY } from "./server/viewed.js";
+import { makeDiffFileEntry } from "./ui/diff/diff-file-fixtures.js";
 
 type Environment = Awaited<
   ReturnType<BbPluginApi["sdk"]["environments"]["get"]>
@@ -283,7 +285,11 @@ describe("Git plugin server", () => {
         keys: ["env-1", "env-plain", "env-starting", "env-missing"],
       }),
     ).resolves.toEqual({
-      "env-1": { outcome: "available", workspace: makeWorkspaceStatus() },
+      "env-1": {
+        outcome: "available",
+        workspace: makeWorkspaceStatus(),
+        stale: null,
+      },
       "env-plain": expect.objectContaining({ outcome: "not_applicable" }),
       "env-starting": {
         outcome: "failed",
@@ -1270,5 +1276,134 @@ describe("Git plugin server across several repos", () => {
         rootPath: "/mono",
       }),
     ]);
+  });
+});
+
+describe("Git plugin server while the host is suspended", () => {
+  function hostSuspendedError() {
+    return Object.assign(new Error("Host is suspended"), {
+      body: {
+        code: "host_unavailable",
+        message: "Host is suspended",
+        details: { reason: "suspended" },
+      },
+    });
+  }
+
+  const FILES_INPUT = {
+    environmentId: "env-1",
+    target: { type: "uncommitted" as const },
+    ignoreWhitespace: false,
+  };
+
+  function patchKeyFor(path: string, revision: string) {
+    return gitPatchKey({
+      environmentId: "env-1",
+      target: FILES_INPUT.target,
+      ignoreWhitespace: false,
+      path,
+      revision,
+    });
+  }
+
+  function suspendableHost() {
+    const state = { suspended: false };
+    const fake = createFakePluginHost({
+      pluginId: "bb--git",
+      sdk: {
+        subscribe: () => () => {},
+        environments: {
+          get: async () => environment(),
+          experimental_repos: async () => reposOf(environment()),
+        },
+      },
+      experimental_callHostRpc: (call) => {
+        if (state.suspended) throw hostSuspendedError();
+        if (call.method !== "files") return hostResult(call);
+        return {
+          outcome: "available",
+          fingerprint: "files-fingerprint",
+          value: {
+            files: [
+              makeDiffFileEntry({ path: "inline.ts", revision: "rev-inline" }),
+              makeDiffFileEntry({ path: "lazy.ts", revision: "rev-lazy" }),
+              makeDiffFileEntry({
+                path: "big.ts",
+                revision: "rev-big",
+                loadMode: "on_demand",
+              }),
+            ],
+            truncated: false,
+            shortstat: " 3 files changed",
+            mergeBaseRef: null,
+            initialPatches: [
+              { path: "inline.ts", patch: "patch inline.ts", truncated: false },
+            ],
+            reusedPatchPaths: [],
+          },
+        };
+      },
+    });
+    plugin(fake.bb);
+    const patchReads = () =>
+      fake.harness.experimental_hostRpcCalls.filter(
+        (call) => call.method === "patches",
+      );
+    return { fake, state, patchReads };
+  }
+
+  it("serves the last changes and status it read, after a restart, marked with when they were saved", async () => {
+    const { fake, state, patchReads } = suspendableHost();
+    const live = await fake.harness.callRpc("files", FILES_INPUT);
+    await fake.harness.callRpc("status", { keys: ["env-1"] });
+    await vi.waitFor(() => expect(patchReads()).toHaveLength(1));
+
+    const restarted = await fake.harness.lifecycle.reload(plugin);
+    state.suspended = true;
+
+    const stale = { message: "Host is suspended", savedAt: expect.any(Number) };
+    await expect(
+      restarted.harness.callRpc("files", FILES_INPUT),
+    ).resolves.toEqual({ ...gitFilesResultSchema.parse(live), stale });
+    await expect(
+      restarted.harness.callRpc("status", { keys: ["env-1"] }),
+    ).resolves.toEqual({
+      "env-1": {
+        outcome: "available",
+        workspace: makeWorkspaceStatus(),
+        stale,
+      },
+    });
+  });
+
+  it("reads every automatically shown patch ahead of time so the whole diff opens offline", async () => {
+    const { fake, state, patchReads } = suspendableHost();
+    await fake.harness.callRpc("files", FILES_INPUT);
+    await vi.waitFor(() => expect(patchReads()).toHaveLength(1));
+    expect(patchReads()[0]?.input).toMatchObject({ paths: ["lazy.ts"] });
+
+    state.suspended = true;
+    const lazy = patchKeyFor("lazy.ts", "rev-lazy");
+    await expect(
+      fake.harness.callRpc("patches", { keys: [lazy] }),
+    ).resolves.toEqual({
+      [lazy]: {
+        outcome: "available",
+        patch: { path: "lazy.ts", patch: "patch lazy.ts", truncated: false },
+      },
+    });
+    await expect(
+      fake.harness.callRpc("patches", {
+        keys: [patchKeyFor("big.ts", "rev-big")],
+      }),
+    ).rejects.toThrow("Host is suspended");
+  });
+
+  it("keeps reporting the host error for an environment it never read", async () => {
+    const { fake, state } = suspendableHost();
+    state.suspended = true;
+    await expect(fake.harness.callRpc("files", FILES_INPUT)).rejects.toThrow(
+      "Host is suspended",
+    );
   });
 });

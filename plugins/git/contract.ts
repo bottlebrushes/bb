@@ -197,9 +197,21 @@ const unavailableSchema = z
   })
   .strict();
 
+export const gitStaleReadSchema = z
+  .object({
+    message: z.string().min(1),
+    savedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type GitStaleRead = z.infer<typeof gitStaleReadSchema>;
+
 export const gitStatusResultSchema = z.discriminatedUnion("outcome", [
   z
-    .object({ outcome: z.literal("available"), workspace: workspaceStatusSchema })
+    .object({
+      outcome: z.literal("available"),
+      workspace: workspaceStatusSchema,
+      stale: gitStaleReadSchema.nullable(),
+    })
     .strict(),
   notApplicableSchema,
   unavailableSchema,
@@ -278,6 +290,7 @@ export const gitFilesResultSchema = z.discriminatedUnion("outcome", [
   gitFilesSchema.extend({
     outcome: z.literal("available"),
     repos: z.array(gitDiffRepoSchema),
+    stale: gitStaleReadSchema.nullable(),
   }),
   notApplicableSchema,
   unavailableSchema,

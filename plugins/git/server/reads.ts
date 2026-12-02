@@ -268,6 +268,7 @@ function mergeRepoFiles(perRepo: readonly RepoFilesRead[]): GitFilesResult {
     mergeBaseRef:
       available.find(({ repo }) => repo.source === "main")?.files
         .mergeBaseRef ?? null,
+    stale: null,
     initialPatches: available.flatMap(({ repo, files }) =>
       files.initialPatches.map((patch) => ({
         ...patch,
@@ -502,7 +503,7 @@ export function createGitReads(
           hostId,
         );
         return result.outcome === "available"
-          ? { outcome: "available", workspace: result.value }
+          ? { outcome: "available", workspace: result.value, stale: null }
           : result;
       },
     );
@@ -639,7 +640,7 @@ export function createGitReads(
             cache === "bypass" ? signal : undefined,
           );
           return result.outcome === "available"
-            ? { outcome: "available", workspace: result.value }
+            ? { outcome: "available", workspace: result.value, stale: null }
             : result;
         },
       );
@@ -799,6 +800,7 @@ export function createGitReads(
                 const available: AvailableStatus = {
                   outcome: "available",
                   workspace: part.value,
+                  stale: null,
                 };
                 lastStatus.set(
                   key,

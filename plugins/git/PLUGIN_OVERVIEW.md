@@ -6,6 +6,7 @@ See each thread's git status where you work: the Diff tab, the changed-files seg
 - A changed-files segment above the composer with a merge-base picker.
 - Branch, merge base, ahead/behind status, commits and uncommitted files in the Info tab.
 - Live updates: after the environment's files or refs change, at most once a second, the server re-reads the watched status and file lists in one host call per repo and refreshes only the views whose result changed.
+- Changes while the machine sleeps: the last status, changed files and their diffs stay on the bb server, so the Diff tab keeps showing them, marked with when they were saved, while the machine is suspended or offline.
 
 ## How it works
 

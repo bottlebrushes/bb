@@ -6,7 +6,11 @@ import {
   PluginCliError,
   type PluginCliResult,
 } from "@get-bb/plugin-sdk";
-import type { GitFileSideQuery, WorkspaceDiffTarget } from "../contract.js";
+import type {
+  GitFileSideQuery,
+  GitStaleRead,
+  WorkspaceDiffTarget,
+} from "../contract.js";
 import type { GitReads } from "./reads.js";
 import type { GitViewed } from "./viewed.js";
 import { BRANCH_LIST_LIMIT_MAX } from "bb-environment-provider-host/git-types";
@@ -172,6 +176,10 @@ function unavailableMessage(
     : result.failure.message;
 }
 
+function staleNotice(stale: GitStaleRead): string {
+  return `${stale.message}. Showing the result saved at ${new Date(stale.savedAt).toISOString()}.`;
+}
+
 const REFUSAL_CLI_ERRORS: Readonly<
   Partial<
     Record<
@@ -293,6 +301,7 @@ export function createGitCli(gitReads: GitReads, gitViewed: GitViewed) {
           const status = result.workspace;
           const mergeBase = status.mergeBase;
           return print(
+            result.stale !== null && staleNotice(result.stale),
             `State: ${status.workingTree.state}`,
             `Branch: ${status.branch.currentBranch ?? "(detached)"}`,
             `Default branch: ${status.branch.defaultBranch}`,
@@ -397,6 +406,7 @@ export function createGitCli(gitReads: GitReads, gitViewed: GitViewed) {
                     mergeBaseRef: result.mergeBaseRef,
                     initialPatches: result.initialPatches,
                     truncated: result.truncated,
+                    stale: result.stale,
                   }
                 : result,
             );
@@ -407,6 +417,7 @@ export function createGitCli(gitReads: GitReads, gitViewed: GitViewed) {
             );
           }
           return print(
+            result.stale !== null && staleNotice(result.stale),
             ...result.files.map((file) => {
               const path = file.previousPath
                 ? `${file.previousPath} -> ${file.path}`

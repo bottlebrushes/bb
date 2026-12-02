@@ -44,7 +44,11 @@ const RPC: Partial<PluginRpcTestHandlers<typeof gitRpcContract>> = {
     Object.fromEntries(
       keys.map((key) => [
         key,
-        { outcome: "available" as const, workspace: makeWorkspaceStatus() },
+        {
+          outcome: "available" as const,
+          workspace: makeWorkspaceStatus(),
+          stale: null,
+        },
       ]),
     ),
   files: () => ({
@@ -55,6 +59,7 @@ const RPC: Partial<PluginRpcTestHandlers<typeof gitRpcContract>> = {
     mergeBaseRef: null,
     initialPatches: [],
     repos: [],
+    stale: null,
   }),
   viewed: () => ({ files: [] }),
   branches: () => ({
@@ -107,13 +112,21 @@ describe("useDiffTabVisible", () => {
     [
       "hidden without an environment",
       null,
-      { outcome: "available" as const, workspace: makeWorkspaceStatus() },
+      {
+        outcome: "available" as const,
+        workspace: makeWorkspaceStatus(),
+        stale: null,
+      },
       "false",
     ],
     [
       "shown for a git workspace",
       { id: "env-1" },
-      { outcome: "available" as const, workspace: makeWorkspaceStatus() },
+      {
+        outcome: "available" as const,
+        workspace: makeWorkspaceStatus(),
+        stale: null,
+      },
       "true",
     ],
     [
@@ -204,6 +217,7 @@ describe("DiffTab", () => {
             mergeBaseRef: null,
             initialPatches: [],
             repos: [],
+            stale: null,
           }),
           patches: ({ keys }) =>
             Object.fromEntries(
@@ -240,6 +254,7 @@ describe("DiffTab", () => {
       mergeBaseRef: null,
       initialPatches: [],
       repos: [],
+      stale: null,
     });
     const previewCalls = (rendered: ReturnType<typeof renderTab>) =>
       rendered.navigateCalls.filter(
@@ -293,5 +308,30 @@ describe("DiffTab", () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(previewCalls(rendered)).toEqual([]);
     });
+  });
+
+  it("shows saved changes with when they were saved while the host is suspended", async () => {
+    const savedAt = Date.UTC(2026, 11, 2, 6, 12);
+    renderTab({
+      files: () => ({
+        outcome: "available",
+        files: [makeDiffFileEntry({ path: "a.ts", revision: "rev-a" })],
+        truncated: false,
+        shortstat: "",
+        mergeBaseRef: null,
+        initialPatches: [{ path: "a.ts", patch: "", truncated: false }],
+        repos: [],
+        stale: { message: "Host is suspended", savedAt },
+      }),
+    });
+    const saved = new Date(savedAt).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    expect(
+      await screen.findByText(
+        `Host is suspended. Showing the changes saved ${saved}.`,
+      ),
+    ).toBeTruthy();
   });
 });

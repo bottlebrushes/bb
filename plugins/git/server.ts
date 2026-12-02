@@ -30,6 +30,8 @@ import {
   type GitFilesQuery,
 } from "./server/reads.js";
 import { createReadGenerations } from "./server/generations.js";
+import { createLastKnownReads } from "./server/last-known.js";
+import { openGitDatabase } from "./server/storage.js";
 import { createGitViewed } from "./server/viewed.js";
 
 const DEFAULT_BRANCH_LIMIT = 50;
@@ -47,6 +49,7 @@ function filesFingerprint(result: GitFilesResult): string {
     result.truncated,
     result.shortstat,
     result.mergeBaseRef,
+    result.stale !== null,
   ]);
 }
 
@@ -83,9 +86,13 @@ export default function gitPlugin(bb: BbPluginApi): void {
   const generations = createReadGenerations((environmentId) =>
     watchedEnvironments.has(environmentId),
   );
-  const reads = createGitReads(bb, generations.freshness);
+  const db = openGitDatabase(bb);
+  const reads = createLastKnownReads(
+    createGitReads(bb, generations.freshness),
+    db,
+  );
   const invalidator = createCoalescedInvalidator(publish);
-  const viewed = createGitViewed(bb, (environmentId) => {
+  const viewed = createGitViewed(bb, db, (environmentId) => {
     if (watchedEnvironments.has(environmentId))
       invalidator.invalidate(environmentId, [gitViewedTag(environmentId)]);
   });
@@ -101,6 +108,7 @@ export default function gitPlugin(bb: BbPluginApi): void {
       environmentId,
       changes,
     );
+    if (changes.includes("environment-deleted")) reads.forget(environmentId);
     const watched = watchedEnvironments.has(environmentId);
     if (clearCaches) {
       generations.changed(environmentId, refsChanged);

@@ -56,6 +56,7 @@ function filesFor(path: string): GitFilesResult {
     mergeBaseRef: null,
     initialPatches: [],
     repos: [],
+    stale: null,
   };
 }
 

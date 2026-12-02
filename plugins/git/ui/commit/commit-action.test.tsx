@@ -58,7 +58,10 @@ function statusFor(workspace: WorkspaceStatus) {
   return {
     status: ({ keys }: { keys: string[] }) =>
       Object.fromEntries(
-        keys.map((key) => [key, { outcome: "available" as const, workspace }]),
+        keys.map((key) => [
+          key,
+          { outcome: "available" as const, workspace, stale: null },
+        ]),
       ),
   } as Partial<PluginRpcTestHandlers<typeof gitRpcContract>>;
 }

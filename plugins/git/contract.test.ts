@@ -17,6 +17,7 @@ describe("git read results", () => {
       gitStatusResultSchema.safeParse({
         outcome: "available",
         workspace: makeWorkspaceStatus(),
+        stale: null,
       }).success,
     ).toBe(true);
     expect(

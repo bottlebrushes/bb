@@ -239,7 +239,7 @@ describe("bb git", () => {
     expect(output.endsWith("}\n")).toBe(true);
     const parsed = JSON.parse(output);
     expect(output).toBe(`${JSON.stringify(parsed, null, 2)}\n`);
-    expect(Object.keys(parsed)).toEqual(["outcome", "workspace"]);
+    expect(Object.keys(parsed)).toEqual(["outcome", "workspace", "stale"]);
     expect(Object.keys(parsed.workspace)).toEqual([
       "workingTree",
       "checkout",
@@ -475,6 +475,7 @@ describe("bb git", () => {
             },
           ],
           truncated: false,
+          stale: null,
         },
         null,
         2,

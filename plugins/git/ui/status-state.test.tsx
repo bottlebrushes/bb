@@ -40,6 +40,7 @@ it("keeps the last known status when a refresh fails", async () => {
                     workspace: makeWorkspaceStatus({
                       branch: { currentBranch: "feature", defaultBranch: "main" },
                     }),
+                    stale: null,
                   },
             ]),
           ),

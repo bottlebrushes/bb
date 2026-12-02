@@ -11,6 +11,7 @@ import {
   type WorkspaceDiffTarget,
 } from "../contract.js";
 import { requireGitEnvironment } from "./reads.js";
+import type { GitDatabase } from "./storage.js";
 
 export interface GitViewed {
   list(
@@ -32,17 +33,6 @@ export interface GitViewed {
 }
 
 export const VIEWED_MARKS_FROM_CORE_KEY = "viewedMarksFromCore";
-
-const VIEWED_MIGRATIONS = [
-  `CREATE TABLE viewed_files (
-    environment_id TEXT NOT NULL,
-    target_key TEXT NOT NULL,
-    path TEXT NOT NULL,
-    revision TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (environment_id, target_key, path)
-  ) WITHOUT ROWID`,
-];
 
 const coreMarksSchema = z.array(
   z.object({
@@ -68,10 +58,9 @@ function targetKey(target: WorkspaceDiffTarget): string {
 
 export function createGitViewed(
   bb: BbPluginApi,
+  db: GitDatabase,
   changed: (environmentId: string) => void,
 ): GitViewed {
-  const db = bb.storage.database();
-  bb.storage.migrate(db, VIEWED_MIGRATIONS);
   const insert = db.prepare(
     `INSERT INTO viewed_files (environment_id, target_key, path, revision, updated_at)
      VALUES (?, ?, ?, ?, ?)

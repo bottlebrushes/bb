@@ -157,12 +157,33 @@ export function GitDiffTabContent({
     return <GitDiffNotApplicableNotice message={result.message} />;
   }
 
+  const staleNotice =
+    result.stale === null ? null : (
+      <div
+        role="status"
+        className="mx-4 mb-2 rounded-lg border border-border bg-surface-raised px-3 py-2 text-xs text-muted-foreground"
+      >
+        {result.stale.message}. Showing the changes saved{" "}
+        {new Date(result.stale.savedAt).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })}
+        .
+      </div>
+    );
+
   if (result.files.length === 0 || target === undefined) {
-    return <GitDiffEmptyNotice />;
+    return (
+      <>
+        {staleNotice}
+        <GitDiffEmptyNotice />
+      </>
+    );
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {staleNotice}
       {result.repos
         .filter((repo) => repo.error !== null)
         .map((repo) => (
