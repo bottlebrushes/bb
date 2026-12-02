@@ -21,6 +21,7 @@ import {
   MarkdownPreview,
   type MarkdownThreadMentions,
 } from "@/components/ui/markdown-preview";
+import { questionPromptMarkdown } from "./question-prompt-markdown";
 
 const QUESTION_FORM_ACTIONS = [
   "submit",
@@ -35,15 +36,31 @@ const PROMPT_THREAD_MENTIONS: MarkdownThreadMentions = {
   preserveSoftBreaks: true,
 };
 
-/** Agents write questions in markdown: paragraphs, lists, code. */
+/**
+ * Agents write questions in markdown, or in prose with `•` bullets. The
+ * explanation reads as the body and the question itself stands apart. Code
+ * spans get a foreground tint: the card's surface hides the chat's muted chip.
+ */
 function renderQuestionPrompt(prompt: string) {
+  const { context, ask } = questionPromptMarkdown(prompt);
   return (
-    <MarkdownPreview
-      content={prompt}
-      className="text-xs"
-      imagePolicy="alt-text"
-      threadMentions={PROMPT_THREAD_MENTIONS}
-    />
+    <div className="flex flex-col gap-3 [&_code]:bg-foreground/10">
+      {context ? (
+        <MarkdownPreview
+          content={context}
+          imagePolicy="alt-text"
+          threadMentions={PROMPT_THREAD_MENTIONS}
+        />
+      ) : null}
+      {ask ? (
+        <MarkdownPreview
+          content={ask}
+          className="font-semibold"
+          imagePolicy="alt-text"
+          threadMentions={PROMPT_THREAD_MENTIONS}
+        />
+      ) : null}
+    </div>
   );
 }
 

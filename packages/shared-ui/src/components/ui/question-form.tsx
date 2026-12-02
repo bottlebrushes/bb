@@ -363,11 +363,11 @@ function QuestionInputBlock({
     <fieldset disabled={disabled} className="min-w-0">
       <legend className="sr-only">{question.prompt}</legend>
       {showPrompt && question.prompt ? (
-        <div className="break-words text-xs text-foreground">
+        <div className="mb-2 break-words text-foreground">
           {renderPrompt ? (
             renderPrompt(question.prompt)
           ) : (
-            <span className="whitespace-pre-wrap">{question.prompt}</span>
+            <span className="whitespace-pre-wrap text-xs">{question.prompt}</span>
           )}
         </div>
       ) : null}
