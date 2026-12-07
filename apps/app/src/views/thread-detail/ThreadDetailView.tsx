@@ -167,7 +167,9 @@ import {
   getFilePreviewLineRangeStart,
   isSecondaryFileTab,
   isThreadForkable,
+  splitTimelineTracks,
   type PromptMentionLinkResolver,
+  type TimelineTrack,
 } from "@bb/client-core";
 import { useThreadOpenFileSignal } from "@/components/secondary-panel/useThreadOpenFileSignal";
 import type {
@@ -537,6 +539,29 @@ function ThreadDetailViewInternal(
     threadId,
     enabled: timelineEnabled,
   });
+  const [timelineTrackSelection, setTimelineTrackSelection] = useState<{
+    threadId: string;
+    track: TimelineTrack;
+  }>({ threadId, track: "chat" });
+  const timelineTrack =
+    timelineTrackSelection.threadId === threadId
+      ? timelineTrackSelection.track
+      : "chat";
+  const timelineTracks = useMemo(
+    () =>
+      splitTimelineTracks(timeline.timelineRows, {
+        includesThreadStart: !timeline.hasOlderTimelineRows,
+      }),
+    [timeline.timelineRows, timeline.hasOlderTimelineRows],
+  );
+  const trackTimeline = useMemo(
+    () => ({ ...timeline, timelineRows: timelineTracks[timelineTrack] }),
+    [timeline, timelineTracks, timelineTrack],
+  );
+  const handleTimelineTrackChange = useCallback(
+    (track: TimelineTrack) => setTimelineTrackSelection({ threadId, track }),
+    [threadId],
+  );
   const updateThread = useUpdateThread({
     errorMessage: "Failed to assign parent thread.",
   });
@@ -1514,6 +1539,16 @@ function ThreadDetailViewInternal(
       threadTitle={threadTitle}
       contextCardButton={<ThreadContextCardHeaderButton />}
       workspaceOpenButton={workspaceOpenButton}
+      timelineTrack={
+        timelineTracks.backgroundMessageCount > 0 ||
+        timelineTrack === "background"
+          ? {
+              track: timelineTrack,
+              backgroundMessageCount: timelineTracks.backgroundMessageCount,
+              onChange: handleTimelineTrackChange,
+            }
+          : undefined
+      }
     />
   );
   const threadScreen = (
@@ -1531,7 +1566,7 @@ function ThreadDetailViewInternal(
       projectId={projectId}
       resolveMentionLink={resolveMentionLink}
       thread={thread}
-      timeline={timeline}
+      timeline={trackTimeline}
       timelineHost={{
         environmentHostName: threadEnvironmentHost?.name ?? null,
         includePluginMessageActions: true,

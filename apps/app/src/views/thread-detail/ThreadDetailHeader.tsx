@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@bb/shared-ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@bb/shared-ui/tabs";
+import type { TimelineTrack } from "@bb/client-core";
 import { useAtomValue } from "jotai";
 import type {
   PluginThreadActionEntry,
@@ -68,6 +70,12 @@ export interface ThreadDetailHeaderActionsMenuArgs {
   onCloseAutoFocus: (event: Event) => void;
 }
 
+export interface ThreadDetailHeaderTimelineTrack {
+  track: TimelineTrack;
+  backgroundMessageCount: number;
+  onChange: (track: TimelineTrack) => void;
+}
+
 interface ThreadDetailHeaderProps {
   actionsMenu: ((args: ThreadDetailHeaderActionsMenuArgs) => ReactNode) | null;
   contextCardButton?: ReactNode;
@@ -77,6 +85,7 @@ interface ThreadDetailHeaderProps {
   pluginActions?: ReactNode;
   thread: PluginThreadActionTarget;
   threadTitle: string;
+  timelineTrack?: ThreadDetailHeaderTimelineTrack;
   workspaceOpenButton?: ReactNode;
 }
 
@@ -88,6 +97,7 @@ export function ThreadDetailHeader({
   pluginActions,
   thread,
   threadTitle,
+  timelineTrack,
   workspaceOpenButton,
   contextCardButton,
 }: ThreadDetailHeaderProps) {
@@ -224,6 +234,39 @@ export function ThreadDetailHeader({
             onCloseAutoFocus,
           })}
         </span>
+      )}
+      {timelineTrack === undefined ? null : (
+        <Tabs
+          value={timelineTrack.track}
+          onValueChange={(value) =>
+            timelineTrack.onChange(
+              value === "background" ? "background" : "chat",
+            )
+          }
+          className={cn(
+            "ml-2 shrink-0",
+            usesDesktopChrome && MACOS_WINDOW_NO_DRAG_CLASS,
+          )}
+        >
+          <TabsList
+            aria-label="Timeline track"
+            className="h-7 rounded-md p-0.5"
+          >
+            <TabsTrigger value="chat" className="h-6 px-2.5 text-xs">
+              Chat
+            </TabsTrigger>
+            <TabsTrigger
+              value="background"
+              className="h-6 gap-1.5 px-2.5 text-xs"
+              title="Messages from agents, bb, PR watchers and automations, and the turns they started"
+            >
+              Background
+              <span className="tabular-nums text-muted-foreground">
+                {timelineTrack.backgroundMessageCount}
+              </span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       )}
     </>
   );
