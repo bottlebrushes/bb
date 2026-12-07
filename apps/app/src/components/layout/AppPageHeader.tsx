@@ -41,7 +41,14 @@ export const APP_PAGE_HEADER_SURFACE_CLASS = "bg-surface-scrim";
 
 interface AppPageHeaderProps {
   center?: ReactNode;
+  /**
+   * Merged onto the center region. A page whose actions may shrink sets a
+   * min width here so the controls beside the title stay clear of them.
+   */
+  centerClassName?: string;
   actions?: ReactNode;
+  /** Merged onto the actions region, e.g. to let it shrink when crowded. */
+  actionsClassName?: string;
   className?: string;
   headerRef?: Ref<HTMLElement>;
   isWindowDragRegion?: boolean;
@@ -50,7 +57,9 @@ interface AppPageHeaderProps {
 
 export function AppPageHeader({
   center,
+  centerClassName,
   actions,
+  actionsClassName,
   className,
   headerRef,
   isWindowDragRegion = true,
@@ -141,7 +150,7 @@ export function AppPageHeader({
         )}
       >
         {center ? (
-          <div className="flex min-w-0 flex-1 items-center">
+          <div className={cn("flex min-w-0 flex-1 items-center", centerClassName)}>
             <div className="pointer-events-auto flex min-w-0 max-w-full items-center gap-2">
               {center}
             </div>
@@ -154,6 +163,7 @@ export function AppPageHeader({
             className={cn(
               "pointer-events-auto flex shrink-0 items-center gap-1",
               usesDesktopChrome && MACOS_WINDOW_NO_DRAG_CLASS,
+              actionsClassName,
             )}
           >
             {actions}

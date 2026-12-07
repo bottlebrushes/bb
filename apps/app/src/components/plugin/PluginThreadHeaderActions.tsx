@@ -27,10 +27,12 @@ export function PluginThreadHeaderActions({
             instanceId={threadId}
             crashFallback={null}
           >
+            {/* Shrinks when the header is crowded: a chip that truncates its
+                label narrows instead of overlapping the title. */}
             <span
               role="group"
               aria-label={slot.title}
-              className="flex max-h-7 max-w-64 shrink-0 items-center"
+              className="flex max-h-7 min-w-0 max-w-64 shrink items-center [&>*]:min-w-0"
             >
               <Component
                 threadId={threadId}
