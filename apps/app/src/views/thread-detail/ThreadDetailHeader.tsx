@@ -324,7 +324,7 @@ export function ThreadDetailHeader({
   const actions = (
     <>
       <div
-        className="flex items-center gap-1"
+        className="flex min-w-0 items-center gap-1 overflow-hidden"
         data-thread-header-workflow-actions=""
       >
         {pluginActions}
@@ -439,7 +439,17 @@ export function ThreadDetailHeader({
     <AppPageHeader
       headerRef={headerRef}
       center={center}
+      // Plugin chips shrink (and truncate) before the actions menu and the
+      // track tabs beside the title get covered.
+      centerClassName={
+        actionsMenu == null
+          ? undefined
+          : timelineTrack === undefined
+            ? "min-w-10"
+            : "min-w-[8.5rem]"
+      }
       actions={actions}
+      actionsClassName="min-w-0 shrink"
       isWindowDragRegion={isTopRow}
       ownsWindowTopLeft={ownsWindowTopLeft}
       className={beginPaneDrag ? "z-[21]" : undefined}
