@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@bb/shared-ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@bb/shared-ui/tabs";
+import type { TimelineTrack } from "@bb/client-core";
 import { useAtomValue } from "jotai";
 import type {
   PluginBoundThreadAction,
@@ -109,12 +111,20 @@ function isInteractiveTitleTarget(event: ReactPointerEvent): boolean {
   const interactive = event.target.closest(INTERACTIVE_TITLE_TARGET_SELECTOR);
   return interactive !== null && event.currentTarget.contains(interactive);
 }
+// Room for the title, its actions menu and full "Chat | Background N" tabs.
+const TRACK_LABELS_MIN_CENTER_WIDTH = 420;
 
 export interface ThreadDetailHeaderActionsMenuArgs {
   includeResponsiveActions: boolean;
   headerActions: readonly PluginThreadActionEntry[];
   requestRename: (threadId: string) => void;
   onCloseAutoFocus: (event: Event) => void;
+}
+
+export interface ThreadDetailHeaderTimelineTrack {
+  track: TimelineTrack;
+  backgroundMessageCount: number;
+  onChange: (track: TimelineTrack) => void;
 }
 
 interface ThreadDetailHeaderProps {
@@ -127,6 +137,7 @@ interface ThreadDetailHeaderProps {
   pluginActions?: ReactNode;
   thread: { id: string; projectId: string };
   threadTitle: string;
+  timelineTrack?: ThreadDetailHeaderTimelineTrack;
   workspaceOpenButton?: ReactNode;
 }
 
@@ -139,6 +150,7 @@ export function ThreadDetailHeader({
   pluginActions,
   thread,
   threadTitle,
+  timelineTrack,
   workspaceOpenButton,
   contextCardButton,
 }: ThreadDetailHeaderProps) {
@@ -210,6 +222,29 @@ export function ThreadDetailHeader({
     write(read());
     return observeSharedResize(measuredElement, { read, write });
   }, [isSplitPaneHeader]);
+  // Full track labels need room beside the title; when the header's center
+  // region (everything left of the actions) is narrower, the tabs show icons.
+  // The region's width does not depend on the tabs, so this never oscillates.
+  const trackTabsRef = useRef<HTMLDivElement>(null);
+  const [showTrackLabels, setShowTrackLabels] = useState(true);
+  const hasTimelineTrack = timelineTrack !== undefined;
+  useLayoutEffect(() => {
+    const centerRegion = trackTabsRef.current?.parentElement?.parentElement;
+    if (!hasTimelineTrack || !centerRegion) {
+      return;
+    }
+    const measure = () => {
+      setShowTrackLabels(
+        centerRegion.clientWidth >= TRACK_LABELS_MIN_CENTER_WIDTH,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(centerRegion);
+    return () => {
+      observer.disconnect();
+    };
+  }, [hasTimelineTrack]);
   const handleTitlePointerDown = (event: ReactPointerEvent) => {
     if (
       isEditing ||
@@ -294,6 +329,57 @@ export function ThreadDetailHeader({
             onCloseAutoFocus,
           })}
         </span>
+      )}
+      {timelineTrack === undefined ? null : (
+        <Tabs
+          value={timelineTrack.track}
+          onValueChange={(value) =>
+            timelineTrack.onChange(
+              value === "background" ? "background" : "chat",
+            )
+          }
+          ref={trackTabsRef}
+          className={cn(
+            "ml-2 shrink-0",
+            usesDesktopChrome && MACOS_WINDOW_NO_DRAG_CLASS,
+          )}
+        >
+          <TabsList
+            aria-label="Timeline track"
+            className="h-7 rounded-md p-0.5"
+          >
+            <TabsTrigger
+              value="chat"
+              aria-label="Chat"
+              title="Chat"
+              className={cn("h-6 text-xs", showTrackLabels ? "px-2.5" : "px-2")}
+            >
+              {showTrackLabels ? (
+                "Chat"
+              ) : (
+                <Icon name="MessageSquare" className="size-3.5" />
+              )}
+            </TabsTrigger>
+            <TabsTrigger
+              value="background"
+              aria-label={`Background ${timelineTrack.backgroundMessageCount}`}
+              className={cn(
+                "h-6 text-xs",
+                showTrackLabels ? "gap-1.5 px-2.5" : "gap-1 px-2",
+              )}
+              title="Background: messages from agents, bb, PR watchers and automations, and the turns they started"
+            >
+              {showTrackLabels ? (
+                "Background"
+              ) : (
+                <Icon name="Bot" className="size-3.5" />
+              )}
+              <span className="tabular-nums text-muted-foreground">
+                {timelineTrack.backgroundMessageCount}
+              </span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       )}
     </>
   );

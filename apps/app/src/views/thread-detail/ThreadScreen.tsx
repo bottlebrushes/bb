@@ -17,9 +17,11 @@ import {
   arePromptDraftStatesEqual,
   isPromptDraftEmpty,
   promptInputToDraft,
+  splitTimelineTracks,
   type PromptDraftAttachment,
   type PromptDraftState,
   type PromptMentionLinkResolver,
+  type TimelineTrack,
 } from "@bb/client-core";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { OverflowFade } from "@bb/shared-ui/overflow-fade";
@@ -130,6 +132,8 @@ interface ThreadScreenProps {
   resolveMentionLink: PromptMentionLinkResolver;
   thread: ThreadResponse;
   timelineEnabled: boolean;
+  timelineTrack?: TimelineTrack;
+  onBackgroundMessageCountChange?: (count: number) => void;
   timelineHost: ThreadScreenTimelineHost;
 }
 
@@ -519,6 +523,8 @@ export function ThreadScreen({
   resolveMentionLink,
   thread,
   timelineEnabled,
+  timelineTrack,
+  onBackgroundMessageCountChange,
   timelineHost,
 }: ThreadScreenProps) {
   const timeline = useThreadTimelineController({
@@ -559,9 +565,27 @@ export function ThreadScreen({
     composer?.focusRequest ?? undefined,
   );
   const { timelineLoading, timelineRows } = timeline;
+  const timelineTrackSplit = useMemo(
+    () =>
+      timelineTrack === undefined
+        ? null
+        : splitTimelineTracks(timelineRows, {
+            includesThreadStart: !timeline.hasOlderTimelineRows,
+          }),
+    [timeline.hasOlderTimelineRows, timelineRows, timelineTrack],
+  );
+  const displayTimelineRows =
+    timelineTrackSplit === null || timelineTrack === undefined
+      ? timelineRows
+      : timelineTrackSplit[timelineTrack];
+  const backgroundMessageCount = timelineTrackSplit?.backgroundMessageCount ?? 0;
+  useEffect(() => {
+    onBackgroundMessageCountChange?.(backgroundMessageCount);
+  }, [backgroundMessageCount, onBackgroundMessageCountChange]);
   const messageRowIds = useMemo(
-    () => new Set(collectConversationRows(timelineRows).map((row) => row.id)),
-    [timelineRows],
+    () =>
+      new Set(collectConversationRows(displayTimelineRows).map((row) => row.id)),
+    [displayTimelineRows],
   );
   const isThreadTimelinePending = timelineLoading && timelineRows.length === 0;
 
@@ -620,7 +644,7 @@ export function ThreadScreen({
             isRunningThreadRuntimeDisplayStatus(thread.runtime.displayStatus) &&
             !isThreadTimelinePending
           }
-          timelineRows={timelineRows}
+          timelineRows={displayTimelineRows}
           isStopping={thread.status === "stopping"}
           stoppingAnchorAt={thread.updatedAt}
           threadId={thread.id}

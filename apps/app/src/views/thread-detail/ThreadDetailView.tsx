@@ -159,6 +159,7 @@ import {
   getFilePreviewLineRangeStart,
   isSecondaryFileTab,
   type PromptMentionLinkResolver,
+  type TimelineTrack,
 } from "@bb/client-core";
 import { useThreadOpenFileSignal } from "@/components/secondary-panel/useThreadOpenFileSignal";
 import type {
@@ -495,6 +496,20 @@ function ThreadDetailViewInternal(
     openTab({ kind: "new-tab" });
   }, [openTab]);
   useThreadTimelineSubscription(threadId, { enabled: timelineEnabled });
+  const [timelineTrackSelection, setTimelineTrackSelection] = useState<{
+    threadId: string;
+    track: TimelineTrack;
+  }>({ threadId, track: "chat" });
+  const timelineTrack =
+    timelineTrackSelection.threadId === threadId
+      ? timelineTrackSelection.track
+      : "chat";
+  const [timelineBackgroundMessageCount, setTimelineBackgroundMessageCount] =
+    useState(0);
+  const handleTimelineTrackChange = useCallback(
+    (track: TimelineTrack) => setTimelineTrackSelection({ threadId, track }),
+    [threadId],
+  );
   const loadedTerminalSessions = terminalsListQuery.data?.sessions;
   const terminalSessions = loadedTerminalSessions ?? EMPTY_TERMINAL_SESSIONS;
   const terminalsById = useMemo(
@@ -1433,6 +1448,15 @@ function ThreadDetailViewInternal(
         threadTitle={threadTitle}
         contextCardButton={<ThreadContextCardHeaderButton />}
         workspaceOpenButton={workspaceOpenButton}
+        timelineTrack={
+          timelineBackgroundMessageCount > 0 || timelineTrack === "background"
+            ? {
+                track: timelineTrack,
+                backgroundMessageCount: timelineBackgroundMessageCount,
+                onChange: handleTimelineTrackChange,
+              }
+            : undefined
+        }
       />
       <PluginThreadHeaderRows
         threadId={thread.id}
@@ -1457,6 +1481,8 @@ function ThreadDetailViewInternal(
       projectId={projectId}
       resolveMentionLink={resolveMentionLink}
       thread={thread}
+      timelineTrack={timelineTrack}
+      onBackgroundMessageCountChange={setTimelineBackgroundMessageCount}
       timelineEnabled={timelineEnabled}
       timelineHost={{
         environmentHostName: threadEnvironmentHost?.name ?? null,
