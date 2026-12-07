@@ -115,10 +115,12 @@ describe("writeThreadLifecycleStateInTransaction", () => {
       vi.setSystemTime(1_000);
       const { db, project } = setup();
       const cases = [
-        { attention: true, parent: false, from: "active", to: "idle" },
-        { attention: false, parent: true, from: "active", to: "idle" },
-        { attention: false, parent: false, from: "starting", to: "active" },
-        { attention: true, parent: false, from: "starting", to: "error" },
+        { attention: true, background: false, parent: false, from: "active", to: "idle" },
+        { attention: false, background: true, parent: false, from: "active", to: "idle" },
+        { attention: false, background: false, parent: true, from: "active", to: "idle" },
+        { attention: false, background: false, parent: false, from: "starting", to: "active" },
+        { attention: true, background: false, parent: false, from: "starting", to: "error" },
+        { attention: true, background: true, parent: false, from: "active", to: "error" },
       ] as const;
       let now = 1_000;
       for (const testCase of cases) {
@@ -139,6 +141,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
         const result = db.transaction((tx: DbTransaction) =>
           writeThreadLifecycleStateInTransaction(tx, {
             failureKind: null,
+            isBackgroundTurn: testCase.background,
             next: { ...EMPTY, status: testCase.to },
             previous: EMPTY,
             thread,

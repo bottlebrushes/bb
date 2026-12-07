@@ -450,4 +450,42 @@ describe("thread event appends", () => {
       await harness.cleanup();
     }
   });
+
+  it("does not advance lastReadAt for a machine notice sent on the person's behalf", async () => {
+    const { environment, harness, thread } =
+      await createThreadEventTestContext();
+    try {
+      harness.db
+        .update(threads)
+        .set({ lastReadAt: 1_000, latestAttentionAt: 1_500, updatedAt: 1_000 })
+        .where(eq(threads.id, thread.id))
+        .run();
+      vi.spyOn(Date, "now").mockReturnValue(2_000);
+
+      appendClientTurnEvent(harness.deps, {
+        threadId: thread.id,
+        environmentId: environment.id,
+        type: "client/turn/requested",
+        originPluginId: null,
+        input: textInput("[pr-watch] Events on pull requests:\n- #12 approved"),
+        target: { kind: "new-turn" },
+        execution: {
+          model: "gpt-5",
+          reasoningLevel: "medium",
+          permissionMode: "full",
+          serviceTier: "default",
+          source: "client/turn/requested",
+        },
+        initiator: "user",
+        senderThreadId: null,
+        requestMethod: "turn/start",
+        source: "tell",
+      });
+
+      // The unread reply from before the notice stays unread.
+      expect(getThread(harness.db, thread.id)?.lastReadAt).toBe(1_000);
+    } finally {
+      await harness.cleanup();
+    }
+  });
 });

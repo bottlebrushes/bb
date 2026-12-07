@@ -105,6 +105,12 @@ export function readThreadRunState(
 
 interface WriteThreadLifecycleStateArgs {
   failureKind: ThreadFailureKind | null;
+  /**
+   * The turn that ends with this write only answered background messages
+   * (agents, bb notices, machine notices), so finishing it does not mark the
+   * thread unread. A failure still does.
+   */
+  isBackgroundTurn?: boolean;
   next: StoredThreadRunState & { status: ThreadStatus };
   previous: StoredThreadRunState;
   thread: ThreadRow;
@@ -116,11 +122,12 @@ export type WriteThreadLifecycleStateResult =
 
 function statusChangeNeedsAttention(args: {
   from: ThreadStatus;
+  isBackgroundTurn: boolean;
   parentThreadId: string | null;
   to: ThreadStatus;
 }): boolean {
   if (args.from === "active" && args.to === "idle") {
-    return args.parentThreadId === null;
+    return args.parentThreadId === null && !args.isBackgroundTurn;
   }
   if (args.to !== "error") {
     return false;
@@ -191,6 +198,7 @@ export function writeThreadLifecycleStateInTransaction(
     if (
       statusChangeNeedsAttention({
         from: current.status,
+        isBackgroundTurn: args.isBackgroundTurn === true,
         parentThreadId: current.parentThreadId,
         to: args.next.status,
       })

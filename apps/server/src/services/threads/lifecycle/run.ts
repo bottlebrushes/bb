@@ -1,4 +1,5 @@
 import {
+  findLastRootStoredTurnStarted,
   getActiveStoredTurnId,
   getEnvironment,
   getLatestStoredThreadEventOfTypes,
@@ -28,6 +29,7 @@ import {
   getLastProviderThreadId,
 } from "../thread-events.js";
 import { getThreadProvisionContextFromRow } from "../thread-startup-store.js";
+import { isStoredBackgroundTurn } from "../background-turn.js";
 import { settleDanglingBackgroundTasksForStoppedThreadInTransaction } from "../background-task-reconciliation.js";
 import {
   transitionThreadLifecycle,
@@ -268,11 +270,19 @@ export function runThreadLifecycleInTransaction(
       threadId,
     };
   }
+  // The turn ending here is the thread's latest root turn.
+  const endedTurn =
+    thread.status === "active" && transition.next.status === "idle"
+      ? findLastRootStoredTurnStarted(deps.db, { threadId })
+      : null;
   const written = writeThreadLifecycleStateInTransaction(deps.db, {
     failureKind:
       input.type === "provisioning.failed" && transition.next.status === "error"
         ? "provisioning"
         : null,
+    isBackgroundTurn:
+      endedTurn !== null &&
+      isStoredBackgroundTurn(deps.db, { threadId, turnId: endedTurn.turnId }),
     next: transition.next,
     previous: stored,
     thread,

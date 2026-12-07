@@ -2655,6 +2655,66 @@ export function getStoredTurnRequestEventForTurn(
   );
 }
 
+export interface StoredTurnClientRequestRows {
+  /** `client/turn/requested` rows whose input the turn accepted, in order. */
+  requests: StoredTurnRequestEventRow[];
+  /** The thread's earliest `client/turn/requested` sequence, if any. */
+  firstThreadRequestSequence: number | null;
+}
+
+/**
+ * Every client request a turn took in (its starting message and any steers),
+ * plus where the thread's first request sits, so callers can tell whether
+ * the turn answers the thread's task message.
+ */
+export function listStoredTurnClientRequestRows(
+  db: DbQueryConnection,
+  args: ThreadTurnKey,
+): StoredTurnClientRequestRows {
+  const acceptedRequestIds = db
+    .select({
+      requestId: sql<string>`json_extract(${events.data}, '$.clientRequestId')`,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.threadId, args.threadId),
+        eq(events.turnId, args.turnId),
+        eq(events.type, "turn/input/accepted"),
+      ),
+    );
+  const requests = db
+    .select({
+      data: events.data,
+      sequence: events.sequence,
+      threadId: events.threadId,
+      type: events.type,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.threadId, args.threadId),
+        eq(events.type, "client/turn/requested"),
+        inArray(turnRequestIdSql, acceptedRequestIds),
+      ),
+    )
+    .orderBy(events.sequence)
+    .all();
+  const first = db
+    .select({ sequence: events.sequence })
+    .from(events)
+    .where(
+      and(
+        eq(events.threadId, args.threadId),
+        eq(events.type, "client/turn/requested"),
+      ),
+    )
+    .orderBy(events.sequence)
+    .limit(1)
+    .get();
+  return { requests, firstThreadRequestSequence: first?.sequence ?? null };
+}
+
 export interface StoredThreadEventDataRow {
   data: string;
   sequence: number;
