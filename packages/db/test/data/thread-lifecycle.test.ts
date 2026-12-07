@@ -171,6 +171,7 @@ describe("applyThreadLifecycleEvent", () => {
       const cases = [
         {
           attention: true,
+          background: false,
           event: { type: "run.succeeded" },
           parent: false,
           status: "active",
@@ -178,6 +179,15 @@ describe("applyThreadLifecycleEvent", () => {
         },
         {
           attention: false,
+          background: true,
+          event: { type: "run.succeeded" },
+          parent: false,
+          status: "active",
+          target: "idle",
+        },
+        {
+          attention: false,
+          background: false,
           event: { type: "run.succeeded" },
           parent: true,
           status: "active",
@@ -185,6 +195,7 @@ describe("applyThreadLifecycleEvent", () => {
         },
         {
           attention: false,
+          background: false,
           event: { type: "run.started" },
           parent: false,
           status: "starting",
@@ -192,9 +203,18 @@ describe("applyThreadLifecycleEvent", () => {
         },
         {
           attention: true,
+          background: false,
           event: { type: "run.failed" },
           parent: false,
           status: "starting",
+          target: "error",
+        },
+        {
+          attention: true,
+          background: true,
+          event: { type: "run.failed" },
+          parent: false,
+          status: "active",
           target: "error",
         },
       ] as const;
@@ -218,6 +238,7 @@ describe("applyThreadLifecycleEvent", () => {
         vi.setSystemTime(now);
         const outcome = applyThreadLifecycleEvent(db, {
           event: testCase.event,
+          isBackgroundTurn: testCase.background,
           threadId: thread.id,
         });
 

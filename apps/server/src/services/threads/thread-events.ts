@@ -20,6 +20,7 @@ import {
   CLIENT_TURN_REQUEST_ID_SUFFIX_LENGTH,
   encodeClientTurnRequestIdAlphabetIndexes,
   getThreadEventScopeTurnId,
+  isBackgroundTurnRequest,
   isStandaloneBuiltinCompactCommand,
   parseStoredThreadEvent,
   systemErrorEventDataSchema,
@@ -317,7 +318,9 @@ function applyUserTurnReadForEvent(
   if (args.type !== "client/turn/requested") {
     return null;
   }
-  if (args.data.initiator !== "user") {
+  // A person sending a message has read the thread. A machine notice sent on
+  // their behalf (`[pr-watch] …`) has not, so it leaves the read state alone.
+  if (args.data.initiator !== "user" || isBackgroundTurnRequest(args.data)) {
     return null;
   }
 

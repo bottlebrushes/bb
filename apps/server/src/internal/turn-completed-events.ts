@@ -12,6 +12,7 @@ import {
 } from "../services/system/event-pruning.js";
 import { applyLoggedThreadLifecycleEvent } from "../services/threads/lifecycle-outcome.js";
 import { rejectUnconfirmedSteersAfterTurnCompleted } from "../services/threads/unconfirmed-turn-requests.js";
+import { isStoredBackgroundTurn } from "../services/threads/background-turn.js";
 
 interface ApplyTurnCompletedEventResult {
   isRootTurnCompletion: boolean;
@@ -55,6 +56,10 @@ export function applyTurnCompletedEvent(
   rejectUnconfirmedSteersAfterTurnCompleted(deps, payload.threadId);
   const outcome = applyLoggedThreadLifecycleEvent(deps, {
     event: lifecycleEventForTurnCompletion(payload.status),
+    isBackgroundTurn: isStoredBackgroundTurn(deps.db, {
+      threadId: payload.threadId,
+      turnId,
+    }),
     threadId: payload.threadId,
   });
   const nextStatus = outcome.applied ? outcome.thread.status : null;

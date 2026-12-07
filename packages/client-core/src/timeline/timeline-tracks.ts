@@ -1,3 +1,4 @@
+import { isBackgroundMessage } from "@bb/domain";
 import type {
   TimelineRow,
   TimelineUserConversationRow,
@@ -13,20 +14,6 @@ import type {
  *   automations, board updates), plus the turns they started.
  */
 export type TimelineTrack = "chat" | "background";
-
-// Scripts and plugins that send through `bb thread tell` arrive with
-// initiator "user". They mark themselves with a leading `[tag]` on the first
-// line (`[pr-watch]`, `[board]`, `[bb automation due:…]`).
-const MACHINE_NOTICE_TAG_PATTERN = /^\[[^\]\n]{1,120}\]/u;
-
-export function isBackgroundUserMessage(
-  row: TimelineUserConversationRow,
-): boolean {
-  if (row.initiator === "agent" || row.initiator === "system") {
-    return row.systemMessageKind !== "child-needs-attention";
-  }
-  return MACHINE_NOTICE_TAG_PATTERN.test(row.text);
-}
 
 export interface SplitTimelineTracksOptions {
   /**
@@ -65,7 +52,7 @@ export function splitTimelineTracks(
 
   for (const row of rows) {
     if (!isUserConversationRow(row)) continue;
-    const isBackground = !isFirstUserRow && isBackgroundUserMessage(row);
+    const isBackground = !isFirstUserRow && isBackgroundMessage(row);
     isFirstUserRow = false;
     if (isBackground) {
       backgroundUserRowIds.add(row.id);

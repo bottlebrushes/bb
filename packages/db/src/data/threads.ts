@@ -692,13 +692,14 @@ export interface ThreadEnvironmentAssignmentRow {
 
 interface StatusTransition {
   currentStatus: ThreadStatus;
+  isBackgroundTurn: boolean;
   newStatus: ThreadStatus;
   parentThreadId: string | null;
 }
 
 function statusTransitionNeedsAttention(args: StatusTransition): boolean {
   if (args.currentStatus === "active" && args.newStatus === "idle") {
-    return args.parentThreadId === null;
+    return args.parentThreadId === null && !args.isBackgroundTurn;
   }
 
   if (args.newStatus !== "error") {
@@ -2280,6 +2281,12 @@ export type ApplyThreadLifecycleEventOutcome =
 
 export interface ApplyThreadLifecycleEventArgs {
   event: ThreadLifecycleEvent;
+  /**
+   * The turn that ends with this event only answered background messages
+   * (agents, bb notices, machine notices), so finishing it does not mark the
+   * thread unread. A failure still does.
+   */
+  isBackgroundTurn?: boolean;
   threadId: string;
 }
 
@@ -2352,6 +2359,7 @@ export function applyThreadLifecycleEventInTransaction(
   if (
     statusTransitionNeedsAttention({
       currentStatus: thread.status,
+      isBackgroundTurn: args.isBackgroundTurn === true,
       newStatus: evaluation.to,
       parentThreadId: thread.parentThreadId,
     })
