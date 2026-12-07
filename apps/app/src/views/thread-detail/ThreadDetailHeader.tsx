@@ -62,6 +62,8 @@ const THREAD_HEADER_ACTION_BUTTON_CLASS = cn(
   "border-border/70 bg-transparent font-normal hover:bg-state-hover",
 );
 const NARROW_SPLIT_HEADER_MAX_WIDTH = 560;
+// Room for the title, its actions menu and full "Chat | Background N" tabs.
+const TRACK_LABELS_MIN_CENTER_WIDTH = 420;
 
 export interface ThreadDetailHeaderActionsMenuArgs {
   includeResponsiveActions: boolean;
@@ -173,6 +175,29 @@ export function ThreadDetailHeader({
       observer.disconnect();
     };
   }, [isSplitPaneHeader]);
+  // Full track labels need room beside the title; when the header's center
+  // region (everything left of the actions) is narrower, the tabs show icons.
+  // The region's width does not depend on the tabs, so this never oscillates.
+  const trackTabsRef = useRef<HTMLDivElement>(null);
+  const [showTrackLabels, setShowTrackLabels] = useState(true);
+  const hasTimelineTrack = timelineTrack !== undefined;
+  useLayoutEffect(() => {
+    const centerRegion = trackTabsRef.current?.parentElement?.parentElement;
+    if (!hasTimelineTrack || !centerRegion) {
+      return;
+    }
+    const measure = () => {
+      setShowTrackLabels(
+        centerRegion.clientWidth >= TRACK_LABELS_MIN_CENTER_WIDTH,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(centerRegion);
+    return () => {
+      observer.disconnect();
+    };
+  }, [hasTimelineTrack]);
   const handleTitlePointerDown = (event: ReactPointerEvent) => {
     if (isEditing || !beginPaneDrag || event.button !== 0) {
       return;
@@ -243,6 +268,7 @@ export function ThreadDetailHeader({
               value === "background" ? "background" : "chat",
             )
           }
+          ref={trackTabsRef}
           className={cn(
             "ml-2 shrink-0",
             usesDesktopChrome && MACOS_WINDOW_NO_DRAG_CLASS,
@@ -252,15 +278,32 @@ export function ThreadDetailHeader({
             aria-label="Timeline track"
             className="h-7 rounded-md p-0.5"
           >
-            <TabsTrigger value="chat" className="h-6 px-2.5 text-xs">
-              Chat
+            <TabsTrigger
+              value="chat"
+              aria-label="Chat"
+              title="Chat"
+              className={cn("h-6 text-xs", showTrackLabels ? "px-2.5" : "px-2")}
+            >
+              {showTrackLabels ? (
+                "Chat"
+              ) : (
+                <Icon name="MessageSquare" className="size-3.5" />
+              )}
             </TabsTrigger>
             <TabsTrigger
               value="background"
-              className="h-6 gap-1.5 px-2.5 text-xs"
-              title="Messages from agents, bb, PR watchers and automations, and the turns they started"
+              aria-label={`Background ${timelineTrack.backgroundMessageCount}`}
+              className={cn(
+                "h-6 text-xs",
+                showTrackLabels ? "gap-1.5 px-2.5" : "gap-1 px-2",
+              )}
+              title="Background: messages from agents, bb, PR watchers and automations, and the turns they started"
             >
-              Background
+              {showTrackLabels ? (
+                "Background"
+              ) : (
+                <Icon name="Bot" className="size-3.5" />
+              )}
               <span className="tabular-nums text-muted-foreground">
                 {timelineTrack.backgroundMessageCount}
               </span>
