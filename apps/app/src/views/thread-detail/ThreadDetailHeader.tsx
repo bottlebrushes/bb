@@ -64,6 +64,10 @@ const THREAD_HEADER_ACTION_BUTTON_CLASS = cn(
 const NARROW_SPLIT_HEADER_MAX_WIDTH = 560;
 // Room for the title, its actions menu and full "Chat | Background N" tabs.
 const TRACK_LABELS_MIN_CENTER_WIDTH = 420;
+// Segmented toggle: the selected side fills its whole half of the track, out
+// to the track's rounded edge, in the theme's active-state tint.
+const TRACK_TAB_TRIGGER_CLASS =
+  "h-full rounded-none text-xs focus-visible:ring-inset focus-visible:ring-offset-0 data-[state=active]:bg-state-active data-[state=active]:text-foreground data-[state=active]:shadow-none";
 
 export interface ThreadDetailHeaderActionsMenuArgs {
   includeResponsiveActions: boolean;
@@ -276,13 +280,16 @@ export function ThreadDetailHeader({
         >
           <TabsList
             aria-label="Timeline track"
-            className="h-7 rounded-md p-0.5"
+            className="h-7 overflow-hidden rounded-md p-0"
           >
             <TabsTrigger
               value="chat"
               aria-label="Chat"
               title="Chat"
-              className={cn("h-6 text-xs", showTrackLabels ? "px-2.5" : "px-2")}
+              className={cn(
+                TRACK_TAB_TRIGGER_CLASS,
+                showTrackLabels ? "px-3" : "px-2.5",
+              )}
             >
               {showTrackLabels ? (
                 "Chat"
@@ -294,8 +301,8 @@ export function ThreadDetailHeader({
               value="background"
               aria-label={`Background ${timelineTrack.backgroundMessageCount}`}
               className={cn(
-                "h-6 text-xs",
-                showTrackLabels ? "gap-1.5 px-2.5" : "gap-1 px-2",
+                TRACK_TAB_TRIGGER_CLASS,
+                showTrackLabels ? "gap-1.5 px-3" : "gap-1 px-2.5",
               )}
               title="Background: messages from agents, bb, PR watchers and automations, and the turns they started"
             >
