@@ -6,6 +6,8 @@ const threadSearchSourceKindValues = [
   "user_message",
   "assistant_message",
   "system_message",
+  /** A generated summary of the thread; searched, never shown as a match. */
+  "summary",
 ] as const;
 
 export const threadSearchSourceKindSchema = z.enum(

@@ -1056,7 +1056,7 @@ function listThreadsMatchingAllTokens(
     titleMatch: number;
   }>(sql`
     SELECT s.thread_id AS threadId, s.rowid AS segmentRowid,
-      s.source_kind IN ('title', 'title_fallback') AS isTitle,
+      s.source_kind IN ('title', 'title_fallback', 'summary') AS isTitle,
       s.source_kind = 'title'
         OR (s.source_kind = 'title_fallback' AND COALESCE(t.title, '') = '') AS titleMatch
     FROM thread_search_segments_fts
@@ -1172,7 +1172,7 @@ function listEarliestThreadSearchMessageSegments(
         args.threadIds.map((id) => sql`${id}`),
         sql`, `,
       )})
-      AND s.source_kind NOT IN ('title', 'title_fallback')
+      AND s.source_kind NOT IN ('title', 'title_fallback', 'summary')
     ORDER BY COALESCE(s.source_seq, -1) ASC, s.id ASC
   `);
   const earliest = new Map<string, ThreadSearchSegmentRow>();
@@ -1240,7 +1240,7 @@ function listThreadSearchMatches(
                 rankedRowids.map((rowid) => sql`${rowid}`),
                 sql`, `,
               )})
-                AND source_kind NOT IN ('title', 'title_fallback')
+                AND source_kind NOT IN ('title', 'title_fallback', 'summary')
             `,
           )
           .map((row) => [row.rowid, row]),
@@ -1385,8 +1385,9 @@ export function searchThreadsWithPendingInteractionState(
     (left, right) =>
       Number(right.titleMatch) - Number(left.titleMatch) ||
       (left.titleMatch && right.titleMatch
-        ? right.updatedAt - left.updatedAt
+        ? 0
         : right.score - left.score) ||
+      right.updatedAt - left.updatedAt ||
       (left.threadId < right.threadId ? 1 : -1),
   );
   const active = scored.filter((entry) => !entry.archived);
@@ -1417,7 +1418,7 @@ export function listThreadSearchEmbeddingSegmentsAfter(
     FROM thread_search_segments
     WHERE rowid > ${args.afterRowid}
       AND (
-        source_kind IN ('title', 'title_fallback')
+        source_kind IN ('title', 'title_fallback', 'summary')
         OR (source_kind = 'user_message' AND substr(text, 1, 1) != '[')
       )
     ORDER BY rowid
@@ -1448,6 +1449,118 @@ export function getLatestThreadUpdatedAt(db: DbConnection): number {
     db.get<{ updatedAt: number | null }>(
       sql`SELECT max(updated_at) AS updatedAt FROM threads`,
     )?.updatedAt ?? 0
+  );
+}
+
+/** A thread whose people-typed messages changed since its search summary was written. */
+export interface ThreadSearchSummaryCandidate {
+  threadId: string;
+}
+
+/**
+ * Threads with a message someone typed after their summary was written (or no
+ * summary yet) that have been quiet since `idleBefore`, most recently active
+ * first. Running threads wait until their turn ends.
+ */
+export function listThreadsNeedingSearchSummary(
+  db: DbConnection,
+  args: { idleBefore: number; limit: number },
+): ThreadSearchSummaryCandidate[] {
+  return db.all<ThreadSearchSummaryCandidate>(sql`
+    SELECT t.id AS threadId
+    FROM threads AS t
+    LEFT JOIN thread_search_segments AS summary
+      ON summary.thread_id = t.id
+      AND summary.source_kind = 'summary'
+      AND summary.source_key = 'summary'
+    WHERE t.deleted_at IS NULL
+      AND t.visibility = 'visible'
+      AND t.status != 'active'
+      AND t.updated_at < ${args.idleBefore}
+      AND EXISTS (
+        SELECT 1 FROM thread_search_segments AS s
+        WHERE s.thread_id = t.id
+          AND s.source_kind = 'user_message'
+          AND s.updated_at > COALESCE(summary.updated_at, 0)
+          AND substr(s.text, 1, 1) != '['
+      )
+    ORDER BY t.updated_at DESC
+    LIMIT ${args.limit}
+  `);
+}
+
+/** What a summary is written from: the title, what the person asked, and how it ended. */
+export interface ThreadSearchSummarySource {
+  title: string | null;
+  firstMessage: string | null;
+  /** The latest messages someone typed, oldest first, excluding the first. */
+  recentMessages: string[];
+  lastReply: string | null;
+}
+
+export function getThreadSearchSummarySource(
+  db: DbConnection,
+  args: { threadId: string; recentMessageLimit: number; maxChars: number },
+): ThreadSearchSummarySource {
+  const thread = db.get<{ title: string | null }>(sql`
+    SELECT COALESCE(NULLIF(title, ''), title_fallback) AS title
+    FROM threads WHERE id = ${args.threadId}
+  `);
+  const human = sql`
+    thread_id = ${args.threadId}
+    AND source_kind = 'user_message'
+    AND substr(text, 1, 1) != '['
+  `;
+  const first = db.get<{ rowid: number; text: string }>(sql`
+    SELECT rowid, substr(text, 1, ${args.maxChars}) AS text
+    FROM thread_search_segments WHERE ${human}
+    ORDER BY COALESCE(source_seq, -1) ASC LIMIT 1
+  `);
+  const recent = db.all<{ text: string }>(sql`
+    SELECT substr(text, 1, ${args.maxChars}) AS text
+    FROM thread_search_segments
+    WHERE ${human} AND rowid != ${first?.rowid ?? -1}
+    ORDER BY COALESCE(source_seq, -1) DESC LIMIT ${args.recentMessageLimit}
+  `);
+  const lastReply = db.get<{ text: string }>(sql`
+    SELECT substr(text, 1, ${args.maxChars}) AS text
+    FROM thread_search_segments
+    WHERE thread_id = ${args.threadId} AND source_kind = 'assistant_message'
+    ORDER BY COALESCE(source_seq, -1) DESC LIMIT 1
+  `);
+  return {
+    title: thread?.title ?? null,
+    firstMessage: first?.text ?? null,
+    recentMessages: recent.map((row) => row.text).reverse(),
+    lastReply: lastReply?.text ?? null,
+  };
+}
+
+/** Stores the thread's search summary and returns it for the semantic index. */
+export function upsertThreadSearchSummary(
+  db: DbConnection,
+  args: { threadId: string; text: string; updatedAt?: number },
+): ThreadSearchEmbeddingSegment | null {
+  upsertThreadSearchSegments(db, {
+    updatedAt: args.updatedAt,
+    segments: [
+      {
+        threadId: args.threadId,
+        sourceKind: "summary",
+        sourceKey: "summary",
+        sourceSeq: null,
+        text: args.text,
+      },
+    ],
+  });
+  return (
+    db.get<ThreadSearchEmbeddingSegment>(sql`
+      SELECT rowid, thread_id AS threadId,
+        substr(text, 1, ${THREAD_SEARCH_EMBEDDING_TEXT_MAX_CHARS}) AS text
+      FROM thread_search_segments
+      WHERE thread_id = ${args.threadId}
+        AND source_kind = 'summary' AND source_key = 'summary'
+    `) ?? null
   );
 }
 

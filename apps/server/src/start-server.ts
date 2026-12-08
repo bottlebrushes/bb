@@ -42,6 +42,7 @@ import {
   ThreadSearchSemanticIndex,
   threadSearchModelDir,
 } from "./services/threads/thread-search/semantic-index.js";
+import { ThreadSearchSummaryService } from "./services/threads/thread-search/summaries.js";
 import { createAppUpdateService } from "./services/system/app-update.js";
 import {
   createCliCommandService,
@@ -280,6 +281,13 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     downloadModel: true,
   });
   threadSearchIndex.start();
+  const threadSearchSummaries = new ThreadSearchSummaryService({
+    db,
+    logger,
+    aiServices,
+    index: threadSearchIndex,
+  });
+  threadSearchSummaries.start();
   const pendingInteractions = new PendingInteractionLifecycle({
     config: runtimeConfig,
     db,
@@ -578,6 +586,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       providerCliStatusPrewarm?.stop();
       eventLoopStallMonitor.stop();
       threadSearchIndex.stop();
+      threadSearchSummaries.stop();
       await performanceDiagnostics.stop();
       stopDaemonLivenessChecks();
       if (sweepInterval !== null) {

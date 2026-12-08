@@ -88,6 +88,12 @@ export class ThreadSearchSemanticIndex {
     return this.rowids.length;
   }
 
+  /** Re-embeds a segment rewritten in place, such as a regenerated summary. */
+  upsert(segment: ThreadSearchEmbeddingSegment): void {
+    if (this.model === null || segment.rowid > this.maxRowid) return;
+    this.put(this.model, segment);
+  }
+
   /** Threads closest in meaning to the query, best first, with their closest segment. */
   search(query: string): ThreadSearchSemanticMatch[] {
     const model = this.model;
