@@ -294,7 +294,7 @@ describe("thread plugin metadata persistence", () => {
       title: "discoverable-metadata-title",
       pluginMetadata: {
         pluginId: "alpha",
-        metadata: { marker: "metadata-only-search-marker" },
+        metadata: { marker: "private-only-marker" },
       },
     });
     expect(
@@ -304,7 +304,7 @@ describe("thread plugin metadata persistence", () => {
       }).active.results.map((result) => result.thread.id),
     ).toEqual([thread.id]);
     const privateResults = searchThreadsWithPendingInteractionState(db, {
-      query: "metadata-only-search-marker",
+      query: "private-only-marker",
       limitPerGroup: 20,
     });
     expect(privateResults.active.total).toBe(0);

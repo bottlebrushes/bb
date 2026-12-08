@@ -36,6 +36,10 @@ import { createProviderNativeRootsCache } from "../../src/services/providers/nat
 import { createProviderLiveCommandsCache } from "../../src/services/providers/provider-live-commands.js";
 import { createAiServiceRegistry } from "../../src/services/ai/ai-service-registry.js";
 import {
+  ThreadSearchSemanticIndex,
+  threadSearchModelDir,
+} from "../../src/services/threads/thread-search/semantic-index.js";
+import {
   createAppUpdateService,
   type AppUpdateService,
 } from "../../src/services/system/app-update.js";
@@ -386,6 +390,12 @@ export async function createTestAppHarness(
     skillTreeRegistry,
     telemetry,
     terminalSessions,
+    threadSearchIndex: new ThreadSearchSemanticIndex({
+      db,
+      logger,
+      modelDir: threadSearchModelDir(dataDir),
+      downloadModel: false,
+    }),
     watchInterests,
     sharedPorts,
   };

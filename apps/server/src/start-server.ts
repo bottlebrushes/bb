@@ -38,6 +38,10 @@ import { PluginHostArtifactRegistry } from "./services/plugins/plugin-host-artif
 import { createProviderNativeRootsCache } from "./services/providers/native-roots.js";
 import { createProviderLiveCommandsCache } from "./services/providers/provider-live-commands.js";
 import { createAiServiceRegistry } from "./services/ai/ai-service-registry.js";
+import {
+  ThreadSearchSemanticIndex,
+  threadSearchModelDir,
+} from "./services/threads/thread-search/semantic-index.js";
 import { createAppUpdateService } from "./services/system/app-update.js";
 import {
   createCliCommandService,
@@ -269,6 +273,13 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
   const aiServices = createAiServiceRegistry({
     onStatusChange: () => hub.notifySystem(["config-changed"]),
   });
+  const threadSearchIndex = new ThreadSearchSemanticIndex({
+    db,
+    logger,
+    modelDir: threadSearchModelDir(serverConfig.BB_DATA_DIR),
+    downloadModel: true,
+  });
+  threadSearchIndex.start();
   const pendingInteractions = new PendingInteractionLifecycle({
     config: runtimeConfig,
     db,
@@ -401,6 +412,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       skillTreeRegistry,
       telemetry,
       terminalSessions,
+      threadSearchIndex,
       watchInterests,
       sharedPorts,
     },
@@ -565,6 +577,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       providerModelCatalogPrewarm?.stop();
       providerCliStatusPrewarm?.stop();
       eventLoopStallMonitor.stop();
+      threadSearchIndex.stop();
       await performanceDiagnostics.stop();
       stopDaemonLivenessChecks();
       if (sweepInterval !== null) {

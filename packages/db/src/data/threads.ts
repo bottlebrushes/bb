@@ -54,7 +54,32 @@ type ThreadWriteConnection = DbConnection | DbTransaction;
 export const THREAD_SEARCH_LIMIT_PER_GROUP_DEFAULT = 20;
 export const THREAD_SEARCH_LIMIT_PER_GROUP_MAX = 50;
 
-const THREAD_SEARCH_MESSAGE_MATCHES_PER_THREAD = 1;
+/** Threads each ranking list contributes to the fused ranking. */
+const THREAD_SEARCH_CANDIDATE_LIMIT = 200;
+/** Segments read to find the best any-token threads (one thread has many segments). */
+const THREAD_SEARCH_ANY_TOKEN_SEGMENT_LIMIT = 600;
+/** Reciprocal-rank-fusion offset: higher flattens the gap between ranks. */
+const THREAD_SEARCH_RRF_OFFSET = 20;
+/** A thread updated now scores up to 1.5x one untouched for months; the boost decays over ~2 weeks. */
+const THREAD_SEARCH_RECENCY_BOOST = 0.5;
+const THREAD_SEARCH_RECENCY_DECAY_MS = 14 * 24 * 60 * 60 * 1000;
+/** The semantic index embeds this many leading characters of each segment. */
+export const THREAD_SEARCH_EMBEDDING_TEXT_MAX_CHARS = 1000;
+/**
+ * Words that carry no topic in requests like "find me the thread where we were
+ * setting up nylas": dropped from keyword matching unless the query has nothing else.
+ */
+const THREAD_SEARCH_STOP_WORDS = new Set(
+  (
+    "a an the and or of to in on at for with from by about into is are was were be been being " +
+    "it its this that these those there here i me my we us our you your he she they them their " +
+    "can could would should will shall do does did done doing have has had please lmk " +
+    "find found show get give look looking search tell remember where which what when who whom whose how why " +
+    "thread threads chat chats conversation convo one ones some any thing things stuff " +
+    "making made make working doing using used talking talked discussed " +
+    "if then than so just also maybe might no not yes earlier before ago recently"
+  ).split(" "),
+);
 const THREAD_SEARCH_QUERY_TOKEN_PATTERN = /[\p{L}\p{N}]+/gu;
 const THREAD_SEARCH_HIGHLIGHT_RANGE_LIMIT = 8;
 const THREAD_SEARCH_SNIPPET_MAX_CHARS = 160;
@@ -124,9 +149,25 @@ export interface ThreadSearchResults {
   archived: ThreadSearchResultGroup;
 }
 
+export interface ThreadSearchSemanticMatch {
+  threadId: string;
+  /** Rowid of the thread's segment closest to the query. */
+  segmentRowid: number;
+}
+
 export interface SearchThreadsWithPendingInteractionStateArgs {
   query: string;
   limitPerGroup: number;
+  /** Threads ranked by embedding similarity to the query, best first, one entry per thread. */
+  semanticMatches?: readonly ThreadSearchSemanticMatch[];
+  now?: number;
+}
+
+/** A segment the semantic index embeds: titles and messages a person typed. */
+export interface ThreadSearchEmbeddingSegment {
+  rowid: number;
+  threadId: string;
+  text: string;
 }
 
 export interface UpsertThreadTitleSearchSegmentsArgs {
@@ -154,27 +195,23 @@ interface UpsertThreadSearchSegmentArgs extends UpsertThreadSearchSegmentInput {
   updatedAt: number;
 }
 
-interface ListThreadSearchMatchRowsArgs {
-  allTokensMatchQuery: string;
-  anyTokenMatchQuery: string;
-  limitPerGroup: number;
-  tokenMatchQueries: readonly string[];
+interface ThreadSearchRankedThread {
+  threadId: string;
+  /** Best lexical or semantic segment of the thread, when one is known. */
+  segmentRowid: number | null;
 }
 
-interface ThreadSearchMatchRow {
+interface ThreadSearchCandidateRow {
+  id: string;
   archived: number;
-  segmentOrder: number;
+  updatedAt: number;
+}
+
+interface ThreadSearchSegmentRow {
+  rowid: number;
   sourceKind: string;
   sourceSeq: number | null;
   text: string;
-  threadId: string;
-  threadOrder: number;
-  total: number;
-}
-
-interface HydrateThreadSearchGroupArgs {
-  rows: readonly ThreadSearchMatchRow[];
-  tokens: readonly string[];
 }
 
 interface ThreadSearchSnippet {
@@ -922,12 +959,6 @@ function normalizeThreadSearchHighlightText(text: string): {
   };
 }
 
-function isThreadSearchTitleSourceKind(
-  sourceKind: ThreadSearchSourceKind,
-): boolean {
-  return sourceKind === "title" || sourceKind === "title_fallback";
-}
-
 function isLowSurrogate(text: string, index: number): boolean {
   const code = text.charCodeAt(index);
   return code >= 0xdc00 && code <= 0xdfff;
@@ -997,185 +1028,313 @@ function buildThreadSearchSnippet(args: {
   };
 }
 
-function listThreadSearchMatchRows(
-  db: DbConnection,
-  args: ListThreadSearchMatchRowsArgs,
-): ThreadSearchMatchRow[] {
-  const tokenThreadSelects = args.tokenMatchQueries.map(
-    (matchQuery) => sql`
-      SELECT DISTINCT s.thread_id AS threadId
-      FROM thread_search_segments_fts
-      JOIN thread_search_segments AS s ON s.rowid = thread_search_segments_fts.rowid
-      WHERE thread_search_segments_fts MATCH ${matchQuery}
-    `,
+function listThreadSearchContentTokens(tokens: readonly string[]): string[] {
+  const content = tokens.filter(
+    (token) => !THREAD_SEARCH_STOP_WORDS.has(normalizeThreadSearchText(token)),
   );
-  const isTitleSegment = sql`thread_search_segments.source_kind IN ('title', 'title_fallback')`;
-  const matchesAllTokensFirst =
-    args.tokenMatchQueries.length > 1
-      ? sql`thread_search_segments.rowid IN (
-          SELECT segmentRowid FROM all_token_segments
-        ) DESC,`
-      : sql``;
+  return content.length > 0 ? content : [...tokens];
+}
 
-  return db.all<ThreadSearchMatchRow>(sql`
-    WITH all_token_segments AS MATERIALIZED (
-      SELECT rowid AS segmentRowid
-      FROM thread_search_segments_fts
-      WHERE thread_search_segments_fts MATCH ${args.allTokensMatchQuery}
-    ),
-    matching_threads AS (
-      ${sql.join(tokenThreadSelects, sql` INTERSECT `)}
-    ),
-    title_matching_threads AS (
-      SELECT DISTINCT thread_search_segments.thread_id AS threadId
-      FROM all_token_segments
-      JOIN thread_search_segments
-        ON thread_search_segments.rowid = all_token_segments.segmentRowid
-      JOIN threads AS titled ON titled.id = thread_search_segments.thread_id
-      WHERE thread_search_segments.source_kind = 'title'
-        OR (
-          thread_search_segments.source_kind = 'title_fallback'
-          AND COALESCE(titled.title, '') = ''
-        )
-    ),
-    ranked_threads AS (
-      SELECT
-        matching_threads.threadId AS threadId,
-        t.archived_at IS NOT NULL AS archived,
-        matching_threads.threadId IN (
-          SELECT threadId FROM title_matching_threads
-        ) AS titleMatch,
-        t.updated_at AS threadUpdatedAt
-      FROM matching_threads
-      JOIN threads AS t ON t.id = matching_threads.threadId
-      WHERE t.deleted_at IS NULL
-        AND t.visibility = 'visible'
-    ),
-    ordered_threads AS (
-      SELECT
-        threadId,
-        archived,
-        ROW_NUMBER() OVER (
-          PARTITION BY archived
-          ORDER BY titleMatch DESC, threadUpdatedAt DESC, threadId DESC
-        ) AS threadOrder,
-        COUNT(*) OVER (PARTITION BY archived) AS total
-      FROM ranked_threads
-    ),
-    limited_threads AS (
-      SELECT threadId, archived, threadOrder, total
-      FROM ordered_threads
-      WHERE threadOrder <= ${args.limitPerGroup}
-    ),
-    ranked_segments AS (
-      SELECT
-        limited_threads.archived AS archived,
-        limited_threads.threadOrder AS threadOrder,
-        limited_threads.total AS total,
-        ROW_NUMBER() OVER (
-          PARTITION BY thread_search_segments.thread_id, ${isTitleSegment}
-          ORDER BY
-            ${matchesAllTokensFirst}
-            COALESCE(thread_search_segments.source_seq, -1) ASC,
-            thread_search_segments.id ASC
-        ) AS segmentOrder,
-        ${isTitleSegment} AS isTitle,
-        thread_search_segments.source_kind AS sourceKind,
-        thread_search_segments.source_seq AS sourceSeq,
-        thread_search_segments.rowid AS segmentRowid,
-        thread_search_segments.thread_id AS threadId
-      FROM thread_search_segments
-      JOIN limited_threads
-        ON limited_threads.threadId = thread_search_segments.thread_id
-      WHERE thread_search_segments.rowid IN (
-        SELECT rowid FROM thread_search_segments_fts
-        WHERE thread_search_segments_fts MATCH ${args.anyTokenMatchQuery}
-      )
-    )
-    SELECT
-      archived,
-      threadOrder,
-      total,
-      segmentOrder,
-      sourceKind,
-      sourceSeq,
-      (SELECT text FROM thread_search_segments
-       WHERE rowid = ranked_segments.segmentRowid) AS text,
-      threadId
-    FROM ranked_segments
-    WHERE isTitle = 1
-      OR segmentOrder <= ${THREAD_SEARCH_MESSAGE_MATCHES_PER_THREAD}
-    ORDER BY archived ASC, threadOrder ASC, isTitle DESC, segmentOrder ASC
+/**
+ * Threads with a segment holding every token, and those whose title holds
+ * every token. A title fallback counts only while the thread has no title.
+ * One segment, not the whole thread: a long thread eventually mentions every
+ * word of any query.
+ */
+function listThreadsMatchingAllTokens(
+  db: DbConnection,
+  allTokensMatchQuery: string,
+): {
+  /** Each thread's earliest message holding every token; null when only a title does. */
+  segmentRowidByThreadId: Map<string, number | null>;
+  titleMatchIds: Set<string>;
+} {
+  const rows = db.all<{
+    threadId: string;
+    segmentRowid: number;
+    isTitle: number;
+    titleMatch: number;
+  }>(sql`
+    SELECT s.thread_id AS threadId, s.rowid AS segmentRowid,
+      s.source_kind IN ('title', 'title_fallback') AS isTitle,
+      s.source_kind = 'title'
+        OR (s.source_kind = 'title_fallback' AND COALESCE(t.title, '') = '') AS titleMatch
+    FROM thread_search_segments_fts
+    JOIN thread_search_segments AS s ON s.rowid = thread_search_segments_fts.rowid
+    JOIN threads AS t ON t.id = s.thread_id
+    WHERE thread_search_segments_fts MATCH ${allTokensMatchQuery}
+    ORDER BY COALESCE(s.source_seq, -1) ASC, s.id ASC
   `);
+  const segmentRowidByThreadId = new Map<string, number | null>();
+  const titleMatchIds = new Set<string>();
+  for (const row of rows) {
+    if (row.titleMatch === 1) titleMatchIds.add(row.threadId);
+    if (row.isTitle === 1) {
+      if (!segmentRowidByThreadId.has(row.threadId)) {
+        segmentRowidByThreadId.set(row.threadId, null);
+      }
+    } else if ((segmentRowidByThreadId.get(row.threadId) ?? null) === null) {
+      segmentRowidByThreadId.set(row.threadId, row.segmentRowid);
+    }
+  }
+  return { segmentRowidByThreadId, titleMatchIds };
+}
+
+/**
+ * Threads ordered by their best BM25 segment for any token. Reads only what a
+ * person wrote (titles and their own messages), so agent chatter and relayed
+ * `[bb message …]` notes don't outrank the thread the query describes.
+ */
+function rankThreadsMatchingAnyToken(
+  db: DbConnection,
+  anyTokenMatchQuery: string,
+): ThreadSearchRankedThread[] {
+  const rows = db.all<{ threadId: string; segmentRowid: number }>(sql`
+    SELECT s.thread_id AS threadId, s.rowid AS segmentRowid
+    FROM thread_search_segments_fts
+    JOIN thread_search_segments AS s ON s.rowid = thread_search_segments_fts.rowid
+    WHERE thread_search_segments_fts MATCH ${anyTokenMatchQuery}
+      AND s.source_kind != 'assistant_message'
+      AND substr(s.text, 1, 1) != '['
+    ORDER BY thread_search_segments_fts.rank
+    LIMIT ${THREAD_SEARCH_ANY_TOKEN_SEGMENT_LIMIT}
+  `);
+  const ranked: ThreadSearchRankedThread[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.threadId)) continue;
+    seen.add(row.threadId);
+    ranked.push(row);
+    if (ranked.length === THREAD_SEARCH_CANDIDATE_LIMIT) break;
+  }
+  return ranked;
+}
+
+/**
+ * Reciprocal-rank fusion of the ranking lists, plus a bonus worth a first
+ * place for holding every keyword. A thread keeps the segment of the first
+ * list that found one, so its excerpt shows the passage that matched.
+ */
+function fuseThreadSearchRankings(args: {
+  rankings: readonly (readonly ThreadSearchRankedThread[])[];
+  allTokenSegmentRowids: ReadonlyMap<string, number | null>;
+}): Map<string, { score: number; segmentRowid: number | null }> {
+  const fused = new Map<
+    string,
+    { score: number; segmentRowid: number | null }
+  >();
+  for (const [threadId, segmentRowid] of args.allTokenSegmentRowids) {
+    fused.set(threadId, {
+      score: 1 / THREAD_SEARCH_RRF_OFFSET,
+      segmentRowid,
+    });
+  }
+  for (const ranking of args.rankings) {
+    ranking.forEach((entry, rank) => {
+      const current = fused.get(entry.threadId);
+      const score = 1 / (THREAD_SEARCH_RRF_OFFSET + rank);
+      if (current === undefined) {
+        fused.set(entry.threadId, {
+          score,
+          segmentRowid: entry.segmentRowid,
+        });
+        return;
+      }
+      current.score += score;
+      current.segmentRowid ??= entry.segmentRowid;
+    });
+  }
+  return fused;
+}
+
+function listThreadSearchCandidateRows(
+  db: DbConnection,
+): ThreadSearchCandidateRow[] {
+  return db.all<ThreadSearchCandidateRow>(sql`
+    SELECT id, archived_at IS NOT NULL AS archived, updated_at AS updatedAt
+    FROM threads
+    WHERE deleted_at IS NULL AND visibility = 'visible'
+  `);
+}
+
+/** Per thread, the earliest message segment matching `matchQuery`. */
+function listEarliestThreadSearchMessageSegments(
+  db: DbConnection,
+  args: { threadIds: readonly string[]; matchQuery: string },
+): Map<string, ThreadSearchSegmentRow> {
+  const rows = db.all<ThreadSearchSegmentRow & { threadId: string }>(sql`
+    SELECT s.rowid AS rowid, s.thread_id AS threadId, s.source_kind AS sourceKind,
+      s.source_seq AS sourceSeq, s.text AS text
+    FROM thread_search_segments_fts
+    JOIN thread_search_segments AS s ON s.rowid = thread_search_segments_fts.rowid
+    WHERE thread_search_segments_fts MATCH ${args.matchQuery}
+      AND s.thread_id IN (${sql.join(
+        args.threadIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})
+      AND s.source_kind NOT IN ('title', 'title_fallback')
+    ORDER BY COALESCE(s.source_seq, -1) ASC, s.id ASC
+  `);
+  const earliest = new Map<string, ThreadSearchSegmentRow>();
+  for (const row of rows) {
+    if (!earliest.has(row.threadId)) earliest.set(row.threadId, row);
+  }
+  return earliest;
+}
+
+/**
+ * Each thread's matching titles plus one message: the one the ranking found
+ * (the earliest holding every token, else the best keyword match or the
+ * closest meaning), else the earliest holding any token.
+ */
+function listThreadSearchMatches(
+  db: DbConnection,
+  args: {
+    ranked: readonly { threadId: string; segmentRowid: number | null }[];
+    tokens: readonly string[];
+  },
+): Map<string, ThreadSearchMatch[]> {
+  const threadIds = args.ranked.map((entry) => entry.threadId);
+  const matchesByThreadId = new Map<string, ThreadSearchMatch[]>(
+    threadIds.map((threadId) => [threadId, []]),
+  );
+  if (threadIds.length === 0) return matchesByThreadId;
+  const threadIdList = sql.join(
+    threadIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  const titleRows = db.all<ThreadSearchSegmentRow & { threadId: string }>(sql`
+    SELECT rowid, thread_id AS threadId, source_kind AS sourceKind,
+      source_seq AS sourceSeq, text
+    FROM thread_search_segments
+    WHERE thread_id IN (${threadIdList})
+      AND source_kind IN ('title', 'title_fallback')
+  `);
+  for (const row of titleRows) {
+    const highlightRanges = findHighlightRanges({
+      text: row.text,
+      tokens: args.tokens,
+    });
+    if (highlightRanges.length === 0) continue;
+    matchesByThreadId.get(row.threadId)?.push({
+      sourceKind: threadSearchSourceKindSchema.parse(row.sourceKind),
+      text: row.text,
+      highlightRanges,
+      sourceSeq: row.sourceSeq,
+    });
+  }
+
+  const tokenMatchQueries = listThreadSearchTokenMatchQueries(args.tokens);
+  const rankedRowids = args.ranked.flatMap((entry) =>
+    entry.segmentRowid === null ? [] : [entry.segmentRowid],
+  );
+  const rankedSegments = new Map(
+    rankedRowids.length === 0
+      ? []
+      : db
+          .all<ThreadSearchSegmentRow>(
+            sql`
+              SELECT rowid, source_kind AS sourceKind, source_seq AS sourceSeq, text
+              FROM thread_search_segments
+              WHERE rowid IN (${sql.join(
+                rankedRowids.map((rowid) => sql`${rowid}`),
+                sql`, `,
+              )})
+                AND source_kind NOT IN ('title', 'title_fallback')
+            `,
+          )
+          .map((row) => [row.rowid, row]),
+  );
+  const unresolved = args.ranked.filter(
+    (entry) =>
+      entry.segmentRowid === null || !rankedSegments.has(entry.segmentRowid),
+  );
+  const holdingAnyToken =
+    unresolved.length === 0 || tokenMatchQueries.length === 0
+      ? new Map<string, ThreadSearchSegmentRow>()
+      : listEarliestThreadSearchMessageSegments(db, {
+          threadIds: unresolved.map((entry) => entry.threadId),
+          matchQuery: tokenMatchQueries.join(" OR "),
+        });
+
+  for (const entry of args.ranked) {
+    const messageRow =
+      (entry.segmentRowid === null
+        ? undefined
+        : rankedSegments.get(entry.segmentRowid)) ??
+      holdingAnyToken.get(entry.threadId);
+    if (messageRow === undefined) continue;
+    const snippet = buildThreadSearchSnippet({
+      text: messageRow.text,
+      tokens: args.tokens,
+    });
+    matchesByThreadId.get(entry.threadId)?.push({
+      sourceKind: threadSearchSourceKindSchema.parse(messageRow.sourceKind),
+      text: snippet.text,
+      highlightRanges: snippet.highlightRanges,
+      sourceSeq: messageRow.sourceSeq,
+    });
+  }
+  return matchesByThreadId;
 }
 
 function hydrateThreadSearchGroup(
   db: DbConnection,
-  args: HydrateThreadSearchGroupArgs,
+  args: {
+    ranked: readonly { threadId: string; segmentRowid: number | null }[];
+    total: number;
+    tokens: readonly string[];
+  },
 ): ThreadSearchResultGroup {
-  const firstRow = args.rows[0];
-  if (firstRow === undefined) {
-    return { total: 0, results: [] };
-  }
-
-  const threadIds: string[] = [];
-  const seenThreadIds = new Set<string>();
-  const matchesByThreadId = new Map<string, ThreadSearchMatch[]>();
-  for (const row of args.rows) {
-    if (!seenThreadIds.has(row.threadId)) {
-      seenThreadIds.add(row.threadId);
-      threadIds.push(row.threadId);
-    }
-    const matches = matchesByThreadId.get(row.threadId) ?? [];
-    const sourceKind = threadSearchSourceKindSchema.parse(row.sourceKind);
-    const snippet = isThreadSearchTitleSourceKind(sourceKind)
-      ? {
-          text: row.text,
-          highlightRanges: findHighlightRanges({
-            text: row.text,
-            tokens: args.tokens,
-          }),
-        }
-      : buildThreadSearchSnippet({ text: row.text, tokens: args.tokens });
-    matches.push({
-      sourceKind,
-      text: snippet.text,
-      highlightRanges: snippet.highlightRanges,
-      sourceSeq: row.sourceSeq,
-    });
-    matchesByThreadId.set(row.threadId, matches);
-  }
-
   const threadsById = new Map(
-    threadWithPendingInteractionBaseQuery(db)
-      .where(nonDeletedThreads(inArray(threads.id, threadIds)))
-      .all()
-      .map(toThreadWithPendingInteractionState)
-      .map((thread) => [thread.id, thread]),
+    args.ranked.length === 0
+      ? []
+      : threadWithPendingInteractionBaseQuery(db)
+          .where(
+            nonDeletedThreads(
+              inArray(
+                threads.id,
+                args.ranked.map((entry) => entry.threadId),
+              ),
+            ),
+          )
+          .all()
+          .map(toThreadWithPendingInteractionState)
+          .map((thread) => [thread.id, thread]),
   );
-
+  const matchesByThreadId = listThreadSearchMatches(db, args);
   const results: ThreadSearchResult[] = [];
-  for (const threadId of threadIds) {
-    const thread = threadsById.get(threadId);
-    const matches = matchesByThreadId.get(threadId);
-    if (thread === undefined || matches === undefined) {
-      continue;
-    }
-    results.push({ thread, matches });
+  for (const entry of args.ranked) {
+    const thread = threadsById.get(entry.threadId);
+    if (thread === undefined) continue;
+    results.push({
+      thread,
+      matches: matchesByThreadId.get(entry.threadId) ?? [],
+    });
   }
-
-  return { total: firstRow.total, results };
+  return { total: args.total, results };
 }
 
+/**
+ * Ranks threads for a query by fusing three lists: threads holding every
+ * keyword, threads whose own words best match any keyword (BM25), and threads
+ * the caller found by meaning (`semanticMatches`). Threads whose title holds
+ * every keyword stay on top. Filler words are dropped from keyword matching,
+ * so "find the thread where we set up nylas" searches for "set up nylas".
+ * Recently updated threads get a modest boost.
+ */
 export function searchThreadsWithPendingInteractionState(
   db: DbConnection,
   args: SearchThreadsWithPendingInteractionStateArgs,
 ): ThreadSearchResults {
-  const tokens = listThreadSearchQueryTokens(args.query);
+  const tokens = listThreadSearchContentTokens(
+    listThreadSearchQueryTokens(args.query),
+  );
   const tokenMatchQueries = listThreadSearchTokenMatchQueries(tokens);
   const anyTokenMatchQuery =
     buildThreadSearchAnyTokenMatchQuery(tokenMatchQueries);
-  if (anyTokenMatchQuery === null) {
+  const semanticMatches = args.semanticMatches ?? [];
+  if (anyTokenMatchQuery === null && semanticMatches.length === 0) {
     return {
       active: { total: 0, results: [] },
       archived: { total: 0, results: [] },
@@ -1186,23 +1345,110 @@ export function searchThreadsWithPendingInteractionState(
     THREAD_SEARCH_LIMIT_PER_GROUP_MAX,
   );
 
-  const rows = listThreadSearchMatchRows(db, {
-    allTokensMatchQuery: tokenMatchQueries.join(" AND "),
-    anyTokenMatchQuery,
-    limitPerGroup,
-    tokenMatchQueries,
+  const allTokens =
+    anyTokenMatchQuery === null
+      ? {
+          segmentRowidByThreadId: new Map<string, number | null>(),
+          titleMatchIds: new Set<string>(),
+        }
+      : listThreadsMatchingAllTokens(db, tokenMatchQueries.join(" AND "));
+  const fused = fuseThreadSearchRankings({
+    rankings: [
+      anyTokenMatchQuery === null
+        ? []
+        : rankThreadsMatchingAnyToken(db, anyTokenMatchQuery),
+      semanticMatches.slice(0, THREAD_SEARCH_CANDIDATE_LIMIT),
+    ],
+    allTokenSegmentRowids: allTokens.segmentRowidByThreadId,
   });
+  const now = args.now ?? Date.now();
+  const scored = listThreadSearchCandidateRows(db).flatMap((row) => {
+    const entry = fused.get(row.id);
+    if (entry === undefined) return [];
+    const ageMs = Math.max(0, now - row.updatedAt);
+    return [
+      {
+        threadId: row.id,
+        archived: row.archived === 1,
+        titleMatch: allTokens.titleMatchIds.has(row.id),
+        updatedAt: row.updatedAt,
+        segmentRowid: entry.segmentRowid,
+        score:
+          entry.score *
+          (1 +
+            THREAD_SEARCH_RECENCY_BOOST *
+              Math.exp(-ageMs / THREAD_SEARCH_RECENCY_DECAY_MS)),
+      },
+    ];
+  });
+  scored.sort(
+    (left, right) =>
+      Number(right.titleMatch) - Number(left.titleMatch) ||
+      (left.titleMatch && right.titleMatch
+        ? right.updatedAt - left.updatedAt
+        : right.score - left.score) ||
+      (left.threadId < right.threadId ? 1 : -1),
+  );
+  const active = scored.filter((entry) => !entry.archived);
+  const archived = scored.filter((entry) => entry.archived);
 
   return {
     active: hydrateThreadSearchGroup(db, {
+      ranked: active.slice(0, limitPerGroup),
+      total: active.length,
       tokens,
-      rows: rows.filter((row) => row.archived === 0),
     }),
     archived: hydrateThreadSearchGroup(db, {
+      ranked: archived.slice(0, limitPerGroup),
+      total: archived.length,
       tokens,
-      rows: rows.filter((row) => row.archived === 1),
     }),
   };
+}
+
+/** Embeddable segments with a rowid above `afterRowid`, oldest first. */
+export function listThreadSearchEmbeddingSegmentsAfter(
+  db: DbConnection,
+  args: { afterRowid: number; limit: number },
+): ThreadSearchEmbeddingSegment[] {
+  return db.all<ThreadSearchEmbeddingSegment>(sql`
+    SELECT rowid, thread_id AS threadId,
+      substr(text, 1, ${THREAD_SEARCH_EMBEDDING_TEXT_MAX_CHARS}) AS text
+    FROM thread_search_segments
+    WHERE rowid > ${args.afterRowid}
+      AND (
+        source_kind IN ('title', 'title_fallback')
+        OR (source_kind = 'user_message' AND substr(text, 1, 1) != '[')
+      )
+    ORDER BY rowid
+    LIMIT ${args.limit}
+  `);
+}
+
+/**
+ * Title segments of threads updated at or after `updatedSince`: titles are
+ * rewritten in place (same rowid), so the index re-embeds them when their
+ * thread changes. Inclusive, because several updates can share a millisecond.
+ */
+export function listThreadTitleEmbeddingSegmentsUpdatedSince(
+  db: DbConnection,
+  updatedSince: number,
+): ThreadSearchEmbeddingSegment[] {
+  return db.all<ThreadSearchEmbeddingSegment>(sql`
+    SELECT s.rowid AS rowid, s.thread_id AS threadId, s.text AS text
+    FROM threads AS t
+    JOIN thread_search_segments AS s ON s.thread_id = t.id
+    WHERE t.updated_at >= ${updatedSince}
+      AND s.source_kind IN ('title', 'title_fallback')
+  `);
+}
+
+export function getLatestThreadUpdatedAt(db: DbConnection): number {
+  return (
+    db.get<{ updatedAt: number | null }>(
+      sql`SELECT max(updated_at) AS updatedAt FROM threads`,
+    )?.updatedAt ?? 0
+  );
 }
 
 /** How `countThreads` buckets its result; omitted asks for the total only. */

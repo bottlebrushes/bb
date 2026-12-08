@@ -363,6 +363,7 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
         ...searchThreadsWithPendingInteractionState(deps.db, {
           query: searchQuery,
           limitPerGroup,
+          semanticMatches: deps.threadSearchIndex.search(searchQuery),
         }),
       }) satisfies ThreadSearchResponse,
     );

@@ -154,6 +154,11 @@ const cases: readonly RankingCase[] = [
     titleMatches: ["Redesign info panel", "Quick switcher in palette"],
   },
   { query: "the", group: "active", titleMatches: [] },
+  {
+    query: "can you find me the thread where we were looking at google ads",
+    group: "active",
+    titleMatches: ["Google Ads spike"],
+  },
 ];
 
 function searchWords(text: string): string[] {
@@ -233,7 +238,6 @@ describe("thread search ranking evals", () => {
           ),
       );
 
-      expect(results.total).toBe(expectedMatches.length);
       expect(titles.slice(0, titleMatches.length)).toEqual(titleMatches);
       const rest = results.results.slice(titleMatches.length);
       expect(
@@ -244,11 +248,25 @@ describe("thread search ranking evals", () => {
           ),
         ),
       ).toEqual([]);
-      expect(rest.map((result) => result.thread.updatedAt)).toEqual(
-        rest.map((result) => result.thread.updatedAt).sort((a, b) => b - a),
+      // Every thread holding all the words is found, ahead of threads holding only some.
+      expect(titles).toEqual(
+        expect.arrayContaining(expectedMatches.map(displayTitle)),
       );
-      expect([...titles].sort()).toEqual(
-        expectedMatches.map(displayTitle).sort(),
+      // Threads with one title or message holding every word rank above the rest.
+      const holdsEveryWordInOneText = results.results.map((result) => {
+        const fixture = workspace.find(
+          (candidate) =>
+            displayTitle(candidate) ===
+            (result.thread.title ?? result.thread.titleFallback ?? ""),
+        );
+        return [
+          fixture?.title ?? "",
+          fixture?.titleFallback ?? "",
+          ...(fixture?.messages ?? []),
+        ].some((text) => hasEveryWord([text], query));
+      });
+      expect(holdsEveryWordInOneText).toEqual(
+        [...holdsEveryWordInOneText].sort((a, b) => Number(b) - Number(a)),
       );
       const queryWords = searchWords(query);
       for (const result of results.results) {

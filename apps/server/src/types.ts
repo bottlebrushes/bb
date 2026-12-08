@@ -18,6 +18,7 @@ import type { HostSharedPortCoordinator } from "./ws/host-shared-ports.js";
 import type { SkillTreeRegistry } from "./services/skills/injected-skills.js";
 import type { ProviderRegistryService } from "./services/providers/provider-registry.js";
 import type { AiServiceRegistry } from "./services/ai/ai-service-registry.js";
+import type { ThreadSearchSemanticIndex } from "./services/threads/thread-search/semantic-index.js";
 import type { PluginHostArtifactRegistry } from "./services/plugins/plugin-host-artifact-registry.js";
 import type { ProviderNativeRootsCache } from "./services/providers/native-roots.js";
 import type { ProviderLiveCommandsCache } from "./services/providers/provider-live-commands.js";
@@ -59,6 +60,7 @@ export interface AppDeps {
   skillTreeRegistry: SkillTreeRegistry;
   telemetry: TelemetryService;
   terminalSessions: TerminalSessionLifecycle;
+  threadSearchIndex: ThreadSearchSemanticIndex;
   watchInterests: WatchInterestCoordinator;
   sharedPorts: HostSharedPortCoordinator;
 }
