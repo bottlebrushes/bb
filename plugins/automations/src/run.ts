@@ -186,6 +186,16 @@ async function reuseTargetThreadForRun(
     closeRunForUnusableTargetThread(bb, db, {
       ...args,
       detail: errorMessage(error),
+      disableTargetAutomations: true,
+    });
+    return;
+  }
+
+  if (thread.deletedAt !== null || thread.archivedAt !== null) {
+    closeRunForUnusableTargetThread(bb, db, {
+      ...args,
+      detail: thread.deletedAt !== null ? "deleted" : "archived",
+      disableTargetAutomations: true,
     });
     return;
   }
@@ -193,7 +203,7 @@ async function reuseTargetThreadForRun(
   if (!isThreadReusable(thread)) {
     closeRunForUnusableTargetThread(bb, db, {
       ...args,
-      detail: "missing, deleted, archived, or not runnable",
+      detail: `status ${thread.status}`,
     });
     return;
   }
@@ -201,12 +211,6 @@ async function reuseTargetThreadForRun(
   setAutomationRunThread(db, {
     runId: args.run.id,
     threadId: args.targetThreadId,
-  });
-  markAutomationThread(db, {
-    automationId: args.automation.id,
-    runId: args.run.id,
-    threadId: args.targetThreadId,
-    now: Date.now(),
   });
   await bb.sdk.threads.send({
     threadId: args.targetThreadId,
@@ -228,13 +232,19 @@ async function reuseTargetThreadForRun(
 function closeRunForUnusableTargetThread(
   bb: Pick<BbPluginApi, "log">,
   db: Db,
-  args: AgentRunArgs & { targetThreadId: string; detail: string },
+  args: AgentRunArgs & {
+    targetThreadId: string;
+    detail: string;
+    disableTargetAutomations?: boolean;
+  },
 ): void {
   const now = Date.now();
-  disableAutomationsForDeletedThread(db, {
-    threadId: args.targetThreadId,
-    now,
-  });
+  if (args.disableTargetAutomations === true) {
+    disableAutomationsForDeletedThread(db, {
+      threadId: args.targetThreadId,
+      now,
+    });
+  }
   closeAutomationRun(db, {
     runId: args.run.id,
     status: "failed",

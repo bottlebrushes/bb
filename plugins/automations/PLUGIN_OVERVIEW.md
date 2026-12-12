@@ -9,6 +9,6 @@ Schedule work once or on a repeat, and let bb run it while you do something else
 
 ## For agents
 
-Agents get the `automations` skill and the `bb automation` command: `create`, `list`, `show`, `update`, `pause`, `resume`, `run`, `runs`, and `delete`. All commands accept `--json`. Threads that an automation starts cannot create automations.
+- Agents can create automations from normal threads, including threads merely re-prompted by an automation. A new thread spawned for an automation run cannot create automations.
 
 Scripts run on the machine that hosts the bb server. Agent runs use the providers you already have installed.

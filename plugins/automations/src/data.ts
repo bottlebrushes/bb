@@ -949,11 +949,13 @@ export function isAutomationSpawnedThread(db: Db, threadId: string): boolean {
   return (
     db
       .prepare(
-        `SELECT thread_id FROM automation_thread_marks WHERE thread_id = ? LIMIT 1`,
+        `SELECT m.thread_id
+           FROM automation_thread_marks m
+           LEFT JOIN automations a ON a.id = m.automation_id
+          WHERE m.thread_id = ?
+            AND (a.id IS NULL OR a.target_thread_id IS NULL OR a.target_thread_id <> m.thread_id)
+          LIMIT 1`,
       )
-      .get(threadId) !== undefined ||
-    db
-      .prepare(`SELECT id FROM automation_runs WHERE thread_id = ? LIMIT 1`)
       .get(threadId) !== undefined
   );
 }

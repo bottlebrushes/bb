@@ -7,7 +7,10 @@ const PROJECT_ID = "proj_test";
 const THREAD_ID = "thr_target";
 
 async function createHost(
-  threadReadError = new Error("temporary thread read failure"),
+  threadReadError: Error | null | undefined = new Error(
+    "temporary thread read failure",
+  ),
+  threadStatus: "idle" | "active" | "starting" | "stopping" | "error" = "idle",
 ) {
   const host = createFakePluginHost({
     pluginId: "automations",
@@ -33,8 +36,16 @@ async function createHost(
         },
       },
       threads: {
-        async get() {
-          throw threadReadError;
+        async get({ threadId }) {
+          if (threadReadError !== undefined && threadReadError !== null) {
+            throw threadReadError;
+          }
+          return {
+            id: threadId,
+            archivedAt: null,
+            deletedAt: null,
+            status: threadStatus,
+          };
         },
         async send() {
           return { ok: true };
@@ -126,6 +137,27 @@ describe("target thread read failures", () => {
         lastError: null,
       },
     ]);
+
+    await host.harness.dispose();
+  });
+
+  it("keeps target automations enabled when the thread is temporarily not runnable", async () => {
+    const host = await createHost(null, "error");
+    const service = createService(host);
+    const automation = await createTargetAutomation(service, "Errored target");
+
+    await service.run({
+      projectId: PROJECT_ID,
+      automationId: automation.id,
+    });
+
+    await waitForFailedRun(service, automation.id);
+    await expect(
+      service.get({ projectId: PROJECT_ID, automationId: automation.id }),
+    ).resolves.toMatchObject({
+      enabled: true,
+      lastError: "Target thread thr_target is unavailable: status error",
+    });
 
     await host.harness.dispose();
   });

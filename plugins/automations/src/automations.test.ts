@@ -20,9 +20,11 @@ import {
   decodeAutomationRow,
   getAutomation,
   getRunningAutomationRun,
+  isAutomationSpawnedThread,
   listAutomationsForProject,
   listDueAutomations,
   listAutomationRuns,
+  markAutomationThread,
   migrations,
   setAutomationEnabled,
   setAutomationRunThread,
@@ -294,6 +296,33 @@ describe("data migrations", () => {
     expect(rows[0]!.skipReason).toMatch(/single-flight/);
     expect(rows[0]!.finishedAt).not.toBeNull();
     expect(() => insertRun.run("run_fourth", 2000)).toThrow(/UNIQUE/);
+  });
+});
+
+describe("automation recursion guard", () => {
+  it("does not treat a target thread as automation-spawned", () => {
+    const db = createTestDb();
+    createOnceAutomation(db, Date.now() + 60_000, "auto_target");
+    db.prepare(
+      "UPDATE automations SET target_thread_id = ? WHERE id = ?",
+    ).run("thr_target", "auto_target");
+    markAutomationThread(db, {
+      threadId: "thr_target",
+      automationId: "auto_target",
+      runId: "run_target",
+      now: Date.now(),
+    });
+
+    expect(isAutomationSpawnedThread(db, "thr_target")).toBe(false);
+
+    createOnceAutomation(db, Date.now() + 60_000, "auto_spawn");
+    markAutomationThread(db, {
+      threadId: "thr_spawned",
+      automationId: "auto_spawn",
+      runId: "run_spawned",
+      now: Date.now(),
+    });
+    expect(isAutomationSpawnedThread(db, "thr_spawned")).toBe(true);
   });
 });
 
