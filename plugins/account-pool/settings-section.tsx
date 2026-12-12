@@ -931,6 +931,7 @@ export function AccountPoolSettings() {
   const [priority, setPriority] = useState("100");
   const [identityLabel, setIdentityLabel] = useState("");
   const [identityEmail, setIdentityEmail] = useState("");
+  const [countdown, setCountdown] = useState(0);
   const mounted = useRef(true);
   const threshold =
     config?.switchThreshold ?? DEFAULT_ACCOUNT_POOL_CONFIG.switchThreshold;

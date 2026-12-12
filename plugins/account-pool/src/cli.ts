@@ -12,6 +12,7 @@ import {
   accountIdentityInputSchema,
   accountPriorityInputSchema,
   accountPoolConfigSetInputSchema,
+  accountReorderInputSchema,
   bypassInputSchema,
   codexLoginPollInputSchema,
   loginCompleteInputSchema,

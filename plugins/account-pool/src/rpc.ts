@@ -7,6 +7,7 @@ import {
   accountIdInputSchema,
   accountIdentityInputSchema,
   accountPriorityInputSchema,
+  accountReorderInputSchema,
   accountSchema,
   accountSummarySchema,
   bypassInputSchema,

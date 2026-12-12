@@ -166,7 +166,7 @@ export class AccountStore {
 
   async setIdentity(
     id: string,
-    identity: Pick<Account, "label" | "email">,
+    identity: Partial<Pick<Account, "label" | "email">>,
   ): Promise<Account | null> {
     return this.update(id, (account) => ({ ...account, ...identity }));
   }
