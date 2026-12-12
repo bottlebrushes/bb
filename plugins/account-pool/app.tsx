@@ -71,6 +71,7 @@ import type { OAuthLoginStart } from "./src/oauth-login.js";
 import type { CodexDeviceLoginStart } from "./src/codex-device-login.js";
 import {
   DEFAULT_ACCOUNT_POOL_CONFIG,
+  acpProviderIdSchema,
   modelFamilySchema,
   statusSchema,
 } from "./src/contracts.js";
@@ -85,7 +86,10 @@ type DialogState =
   | { kind: "claude-login" | "codex-login" | "api-key" }
   | null;
 
-type ConfigField = Exclude<keyof AccountPoolConfig, "parentMode">;
+type ConfigField = Exclude<
+  keyof AccountPoolConfig,
+  "parentMode" | "claudeCompatibleAcpProviders"
+>;
 
 const PROVIDERS: Array<{
   id: PoolProvider;
@@ -863,6 +867,8 @@ function AccountPoolSettings() {
     codexUpstreamBaseUrl: null,
     switchThreshold: null,
   });
+  const [acpDraft, setAcpDraft] = useState("");
+  const [acpError, setAcpError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -891,6 +897,8 @@ function AccountPoolSettings() {
   const applyConfig = useCallback((next: AccountPoolConfig) => {
     setConfig(next);
     setDrafts(configDrafts(next));
+    setAcpDraft(next.claudeCompatibleAcpProviders.join(", "));
+    setAcpError(null);
   }, []);
   const refresh = useCallback(async () => {
     try {
@@ -987,6 +995,45 @@ function AccountPoolSettings() {
     setDrafts((current) => ({ ...current, [field]: value }));
     setConfigErrors((current) => ({ ...current, [field]: null }));
   }
+  async function saveAcpProviders(): Promise<void> {
+    if (config === null || pending !== null) return;
+    const providerIds = [
+      ...new Set(
+        acpDraft
+          .split(/[\s,]+/u)
+          .map((providerId) => providerId.trim())
+          .filter((providerId) => providerId.length > 0),
+      ),
+    ];
+    const invalid = providerIds.find(
+      (providerId) => !acpProviderIdSchema.safeParse(providerId).success,
+    );
+    if (invalid !== undefined) {
+      setAcpError(`"${invalid}" is not an ACP provider id (expected acp-...).`);
+      return;
+    }
+    const unchanged =
+      providerIds.length === config.claudeCompatibleAcpProviders.length &&
+      providerIds.every(
+        (providerId, index) =>
+          providerId === config.claudeCompatibleAcpProviders[index],
+      );
+    if (unchanged) return;
+    setPending("config-claudeCompatibleAcpProviders");
+    setAcpError(null);
+    try {
+      applyConfig(
+        await rpc.call("config.set", {
+          claudeCompatibleAcpProviders: providerIds,
+        }),
+      );
+    } catch (saveError) {
+      setAcpError(errorText(saveError));
+    } finally {
+      setPending(null);
+    }
+  }
+
   async function saveConfigField(field: ConfigField): Promise<void> {
     if (config === null || pending !== null) return;
     let update: AccountPoolConfigSetInput;
@@ -1304,6 +1351,26 @@ function AccountPoolSettings() {
           </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="divide-y divide-border border-t border-border">
+              <ConfigFieldRow
+                label="Claude-compatible ACP providers"
+                description="ACP agents whose Anthropic traffic should use this pool, such as acp-omp. Comma-separated; changes apply immediately."
+                error={acpError}
+              >
+                <Input
+                  aria-label="Claude-compatible ACP providers"
+                  aria-invalid={acpError === null ? undefined : true}
+                  disabled={config === null || pending !== null}
+                  value={acpDraft}
+                  onChange={(event) => {
+                    setAcpDraft(event.target.value);
+                    setAcpError(null);
+                  }}
+                  onBlur={() => void saveAcpProviders()}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                />
+              </ConfigFieldRow>
               <ConfigFieldRow
                 label="Anthropic upstream base URL"
                 description="QA override for Anthropic traffic."

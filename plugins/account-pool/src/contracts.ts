@@ -5,6 +5,7 @@ export const DEFAULT_ACCOUNT_POOL_CONFIG = {
   codexUpstreamBaseUrl: "https://chatgpt.com/backend-api/codex",
   switchThreshold: 0.98,
   parentMode: "proxy" as const,
+  claudeCompatibleAcpProviders: ["acp-omp"] as string[],
 };
 
 const httpUrlSchema = z.string().refine((value) => {
@@ -20,6 +21,17 @@ const switchThresholdSchema = z
   .number()
   .positive("Must be greater than 0.")
   .max(1, "Must be at most 1.");
+
+/**
+ * ACP providers are named `acp-<slug>`. Restricting the pool list to that
+ * prefix keeps the dedicated `claude-code` and `codex` routes out of it.
+ */
+export const acpProviderIdSchema = z
+  .string()
+  .regex(
+    /^acp-[a-z0-9][a-z0-9-]*$/u,
+    "Must be an ACP provider id such as acp-omp.",
+  );
 
 export const parentModeSchema = z.enum(["proxy", "isolate"]);
 export type ParentMode = z.infer<typeof parentModeSchema>;
@@ -38,6 +50,9 @@ export const accountPoolConfigSchema = z
     parentMode: parentModeSchema.default(
       DEFAULT_ACCOUNT_POOL_CONFIG.parentMode,
     ),
+    claudeCompatibleAcpProviders: z
+      .array(acpProviderIdSchema)
+      .default([...DEFAULT_ACCOUNT_POOL_CONFIG.claudeCompatibleAcpProviders]),
   })
   .strict();
 
@@ -49,6 +64,7 @@ export const accountPoolConfigSetInputSchema = z
     codexUpstreamBaseUrl: httpUrlSchema.optional(),
     switchThreshold: switchThresholdSchema.optional(),
     parentMode: parentModeSchema.optional(),
+    claudeCompatibleAcpProviders: z.array(acpProviderIdSchema).optional(),
   })
   .strict();
 

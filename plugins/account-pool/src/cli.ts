@@ -52,7 +52,7 @@ const HELP = [
   "  bb pool status [--json]",
   "  bb pool routing <claude|codex> [--off]",
   "  bb pool config",
-  "  bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold|parentMode> <value>",
+  "  bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold|parentMode|claudeCompatibleAcpProviders> <value>",
   "  bb pool parent [proxy|isolate]",
   "  bb pool token rotate --machine <id-or-name>",
   "  bb pool bypass <thread-id> [--off]",
@@ -212,6 +212,11 @@ function formatConfig(config: AccountPoolConfig): string {
     `codexUpstreamBaseUrl: ${config.codexUpstreamBaseUrl}`,
     `switchThreshold: ${config.switchThreshold}`,
     `parentMode: ${config.parentMode}`,
+    `claudeCompatibleAcpProviders: ${
+      config.claudeCompatibleAcpProviders.length === 0
+        ? "(none)"
+        : config.claudeCompatibleAcpProviders.join(", ")
+    }`,
   ].join("\n");
 }
 
@@ -250,8 +255,17 @@ function parseConfigUpdate(
   if (key === "parentMode") {
     return accountPoolConfigSetInputSchema.parse({ parentMode: value });
   }
+  if (key === "claudeCompatibleAcpProviders") {
+    const providerIds = value
+      .split(/[\s,]+/u)
+      .map((providerId) => providerId.trim())
+      .filter((providerId) => providerId.length > 0);
+    return accountPoolConfigSetInputSchema.parse({
+      claudeCompatibleAcpProviders: [...new Set(providerIds)],
+    });
+  }
   throw new Error(
-    "Config key must be anthropicUpstreamBaseUrl, codexUpstreamBaseUrl, switchThreshold, or parentMode.",
+    "Config key must be anthropicUpstreamBaseUrl, codexUpstreamBaseUrl, switchThreshold, parentMode, or claudeCompatibleAcpProviders.",
   );
 }
 
@@ -343,7 +357,7 @@ export function registerPoolCli(
         name: "config-set",
         summary: "Update one Account Pooler routing configuration value",
         usage:
-          "bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold|parentMode> <value>",
+          "bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold|parentMode|claudeCompatibleAcpProviders> <value>",
       },
       {
         name: "parent",

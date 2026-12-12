@@ -822,6 +822,15 @@ without writing to `~/.codex/config.toml`.
 Codex image generation and editing use the same authenticated pool route.
 Claude Code disables tool search behind a custom base URL by default; the hub
 forwards `tool_reference` blocks unchanged, so the override keeps it on.
+ACP agents that speak the Anthropic Messages API can share the same accounts.
+`claudeCompatibleAcpProviders` defaults to `acp-omp`; every listed provider
+receives `ANTHROPIC_BASE_URL`, a placeholder `ANTHROPIC_API_KEY`, and
+`ANTHROPIC_CUSTOM_HEADERS: x-bb-account-pool-token: <token>` instead of
+`ANTHROPIC_AUTH_TOKEN`. Those agents do not read `ANTHROPIC_AUTH_TOKEN`, and
+omp only sends a bearer token when the key looks like an Anthropic OAuth token,
+so the header carries the machine token explicitly. The list updates
+immediately; only the agent's Anthropic provider is routed, and its other
+providers keep their own credentials.
 Tokens are never printed
 by the CLI. Plugin startup and `bb pool status` remove token files for machines
 that are no longer enrolled. Status lists token mint and last-use timestamps
@@ -865,7 +874,7 @@ sequence without moving the current account. `bb pool account priority <id> <n>`
 sets an individual priority; the same operations are available through the
 `account.reorder` and `account.setPriority` plugin RPCs.
 
-Three plugin-owned configuration values control routing. `switchThreshold` is
+Four plugin-owned configuration values control routing. `switchThreshold` is
 the shared or requested model-family quota fraction at which an account stops
 receiving matching traffic and defaults to `0.98`.
 `anthropicUpstreamBaseUrl` defaults to `https://api.anthropic.com` and
@@ -880,7 +889,12 @@ bb pool config
 bb pool config set switchThreshold 0.98
 bb pool config set anthropicUpstreamBaseUrl http://127.0.0.1:9000
 bb pool config set codexUpstreamBaseUrl http://127.0.0.1:9001
+bb pool config set claudeCompatibleAcpProviders acp-omp,acp-jcode
 ```
+
+`claudeCompatibleAcpProviders` lists ACP provider IDs (`acp-<slug>`) that should
+send their Anthropic requests through the Claude pool. Pass an empty string to
+route no ACP agents.
 
 Upgrading from an Account Pooler build that stored these values through
 `bb.settings` resets the threshold and both QA-only upstream overrides to

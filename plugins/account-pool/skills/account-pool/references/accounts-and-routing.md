@@ -38,6 +38,14 @@ Code or Codex sessions receive the pool route and a distinct secret token for
 their machine.
 Codex receives `CODEX_OPENAI_BASE_URL` and the secret
 `CODEX_POOL_AUTH_TOKEN`; bb applies them as in-memory app-server config.
+Claude-compatible ACP agents also receive the Claude route. The
+`claudeCompatibleAcpProviders` list defaults to `acp-omp`; each listed provider
+gets `ANTHROPIC_BASE_URL`, a placeholder `ANTHROPIC_API_KEY`, and
+`ANTHROPIC_CUSTOM_HEADERS` carrying `x-bb-account-pool-token: <machine token>`.
+ACP agents do not read `ANTHROPIC_AUTH_TOKEN`, and omp only sends a bearer token
+when the key looks like an Anthropic OAuth token. Change the list with
+`bb pool config set claudeCompatibleAcpProviders acp-omp,acp-jcode` or clear it
+with an empty value; changes apply without a plugin reload.
 Codex image generation and editing use the same authenticated pool route.
 Tokens are never printed. `status` prunes tokens for unenrolled machines and
 shows token timestamps plus recently routed threads whose machines need a

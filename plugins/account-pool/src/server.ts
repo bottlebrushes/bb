@@ -68,6 +68,7 @@ export interface AccountPoolPluginOptions {
 const DISPOSE_INSPECTION_TIMEOUT_MS = 2_000;
 const DISPOSE_INSPECTION_TIMEOUT = Symbol("dispose-inspection-timeout");
 const HUB_BASE_PATH = "/api/v1/plugins/account-pool/http";
+const HUB_TOKEN_HEADER = "x-bb-account-pool-token";
 
 const PROVIDER_ROUTING_ENV: Record<PoolProvider, readonly string[]> = {
   claude: ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"],
@@ -99,6 +100,11 @@ export function createAccountPoolPlugin(
     if (hasRemovedSettings) {
       await bb.storage.kv.set("config", currentSettings);
     }
+    /**
+     * Assigned once the provider env resolvers exist. Config updates call it so
+     * adding a Claude-compatible ACP provider does not require a plugin reload.
+     */
+    let syncAcpProviders: (providerIds: readonly string[]) => void = () => {};
     const config: AccountPoolConfigController = {
       get: () => currentSettings,
       set: async (input) => {
@@ -109,6 +115,7 @@ export function createAccountPoolPlugin(
         });
         await bb.storage.kv.set("config", next);
         currentSettings = next;
+        syncAcpProviders(next.claudeCompatibleAcpProviders);
         bb.realtime.publish(ACCOUNT_POOL_CONFIG_CHANGED, {});
         return next;
       },
@@ -305,6 +312,73 @@ export function createAccountPoolPlugin(
     bb.providers.experimental_contributeEnvHealth("claude-code", () =>
       proxiedHealth("claude"),
     );
+    /**
+     * ACP agents that speak the Anthropic Messages API but do not read
+     * `ANTHROPIC_AUTH_TOKEN`. The hub token therefore travels in
+     * `ANTHROPIC_CUSTOM_HEADERS` and the API key is a placeholder. omp only
+     * sends `Authorization` when the key looks like an OAuth token, so an API
+     * key plus an explicit hub-token header is the shape these agents accept.
+     */
+    const acpProviderEnv = (token: string): PoolEnvEntry[] => [
+      {
+        name: "ANTHROPIC_BASE_URL",
+        value: { serverPath: HUB_BASE_PATH },
+        reason: "Routed through the Account Pooler hub",
+      },
+      {
+        name: "ANTHROPIC_API_KEY",
+        value: "bb-account-pool-placeholder",
+        reason:
+          "Placeholder key; the hub authenticates with ANTHROPIC_CUSTOM_HEADERS",
+      },
+      {
+        name: "ANTHROPIC_CUSTOM_HEADERS",
+        value: `${HUB_TOKEN_HEADER}: ${token}`,
+        reason: "Account Pooler hub token for this machine",
+      },
+    ];
+    const acpProviderEnabled = (providerId: string): boolean =>
+      currentSettings.claudeCompatibleAcpProviders.includes(providerId);
+    const registeredAcpProviders = new Set<string>();
+    const warnAcpProvider = (providerId: string, error: unknown): void => {
+      bb.log.warn(
+        `Account Pooler could not route ${providerId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    };
+    const ensureAcpProvider = (providerId: string): void => {
+      if (registeredAcpProviders.has(providerId)) return;
+      const resolveEnv = contributeFor("claude", acpProviderEnv);
+      try {
+        bb.providers.experimental_contributeEnv(
+          providerId,
+          async (context) =>
+            acpProviderEnabled(providerId) ? await resolveEnv(context) : [],
+        );
+      } catch (error) {
+        warnAcpProvider(providerId, error);
+        return;
+      }
+      try {
+        bb.providers.experimental_contributeEnvHealth(
+          providerId,
+          async () =>
+            acpProviderEnabled(providerId)
+              ? await proxiedHealth("claude")
+              : null,
+        );
+      } catch (error) {
+        warnAcpProvider(providerId, error);
+      }
+      registeredAcpProviders.add(providerId);
+    };
+    syncAcpProviders = (providerIds) => {
+      for (const providerId of new Set(providerIds)) {
+        ensureAcpProvider(providerId);
+      }
+    };
+    syncAcpProviders(currentSettings.claudeCompatibleAcpProviders);
     bb.providers.experimental_contributeEnv(
       "codex",
       contributeFor("codex", (token) => [

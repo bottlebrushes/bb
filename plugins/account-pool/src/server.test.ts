@@ -353,6 +353,7 @@ describe("Account Pool config schema", () => {
       codexUpstreamBaseUrl: "https://chatgpt.com/backend-api/codex",
       switchThreshold: 0.98,
       parentMode: "proxy",
+      claudeCompatibleAcpProviders: ["acp-omp"],
     });
     expect(
       accountPoolConfigSetInputSchema.safeParse({
@@ -430,6 +431,9 @@ describe("Account Pool plugin", () => {
       "codexUpstreamBaseUrl: https://chatgpt.com/backend-api/codex",
     );
     expect(cliGet.stdout).toContain("switchThreshold: 0.98");
+    expect(cliGet.stdout).toContain(
+      "claudeCompatibleAcpProviders: acp-omp",
+    );
 
     const cliSet = await host.harness.behavior.runCli([
       "config",
@@ -449,6 +453,7 @@ describe("Account Pool plugin", () => {
       codexUpstreamBaseUrl: "https://chatgpt.com/backend-api/codex",
       switchThreshold: 0.75,
       parentMode: "proxy",
+      claudeCompatibleAcpProviders: ["acp-omp"],
     });
     expect(
       accountPoolConfigSchema.parse(await host.bb.storage.kv.get("config")),
@@ -1641,6 +1646,122 @@ describe("Account Pool plugin", () => {
     ]);
     expect(off.exitCode).toBe(0);
     expect(await resolveToken(fixture.host)).toBe(fixture.key);
+  });
+
+  it("routes Anthropic-compatible ACP agents through the pool hub", async () => {
+    const upstream = await startUpstream(async (request, response) => {
+      await readRequestBody(request);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end("{}");
+    });
+    cleanups.push(upstream.close);
+    const fixture = await createFixture({ upstreamUrl: upstream.url });
+    const entries = await fixture.host.harness.behavior.resolveProviderEnv(
+      "acp-omp",
+      {
+        threadId: "thread-omp",
+        projectId: "project-one",
+        hostId: "host-one",
+      },
+    );
+    expect(entries).toEqual([
+      {
+        name: "ANTHROPIC_BASE_URL",
+        value: { serverPath: "/api/v1/plugins/account-pool/http" },
+        reason: "Routed through the Account Pooler hub",
+      },
+      {
+        name: "ANTHROPIC_API_KEY",
+        value: "bb-account-pool-placeholder",
+        reason:
+          "Placeholder key; the hub authenticates with ANTHROPIC_CUSTOM_HEADERS",
+      },
+      {
+        name: "ANTHROPIC_CUSTOM_HEADERS",
+        value: `x-bb-account-pool-token: ${fixture.key}`,
+        reason: "Account Pooler hub token for this machine",
+      },
+      {
+        name: "BB_ACCOUNT_POOL_PARENT_URL",
+        value: { serverPath: "/api/v1/plugins/account-pool/http" },
+        reason: "Account Pooler hub for nested bb servers on this machine",
+      },
+      {
+        name: "BB_ACCOUNT_POOL_PARENT_TOKEN",
+        value: fixture.key,
+        reason: "Account Pooler hub token for this machine",
+      },
+    ]);
+    await expect(
+      fixture.host.harness.behavior.resolveProviderEnvHealth("acp-omp", {
+        hostId: "host-one",
+      }),
+    ).resolves.toEqual({
+      label: "Proxied",
+      statusMessage: "Credentials are provided by the Account Pooler hub.",
+    });
+  });
+
+  it("updates Claude-compatible ACP routing when the provider list changes", async () => {
+    const upstream = await startUpstream(async (request, response) => {
+      await readRequestBody(request);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end("{}");
+    });
+    cleanups.push(upstream.close);
+    const fixture = await createFixture({ upstreamUrl: upstream.url });
+    const resolveEnv = (providerId: string) =>
+      fixture.host.harness.behavior.resolveProviderEnv(providerId, {
+        threadId: `thread-${providerId}`,
+        projectId: "project-one",
+        hostId: "host-one",
+      });
+    expect((await resolveEnv("acp-omp")).map((entry) => entry.name)).toEqual([
+      "ANTHROPIC_BASE_URL",
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_CUSTOM_HEADERS",
+      "BB_ACCOUNT_POOL_PARENT_URL",
+      "BB_ACCOUNT_POOL_PARENT_TOKEN",
+    ]);
+    await fixture.host.harness.behavior.callRpc("config.set", {
+      claudeCompatibleAcpProviders: ["acp-jcode"],
+    });
+    await expect(resolveEnv("acp-omp")).resolves.toEqual([]);
+    await expect(
+      fixture.host.harness.behavior.resolveProviderEnvHealth("acp-omp", {
+        hostId: "host-one",
+      }),
+    ).resolves.toBeNull();
+    expect((await resolveEnv("acp-jcode")).map((entry) => entry.name)).toEqual([
+      "ANTHROPIC_BASE_URL",
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_CUSTOM_HEADERS",
+      "BB_ACCOUNT_POOL_PARENT_URL",
+      "BB_ACCOUNT_POOL_PARENT_TOKEN",
+    ]);
+    const cli = await fixture.host.harness.behavior.runCli([
+      "config",
+      "set",
+      "claudeCompatibleAcpProviders",
+      "acp-omp, acp-jcode",
+    ]);
+    expect(cli.exitCode).toBe(0);
+    expect(cli.stdout).toContain(
+      "claudeCompatibleAcpProviders: acp-omp, acp-jcode",
+    );
+    const cleared = await fixture.host.harness.behavior.runCli([
+      "config",
+      "set",
+      "claudeCompatibleAcpProviders",
+      "",
+    ]);
+    expect(cleared.exitCode).toBe(0);
+    expect(cleared.stdout).toContain("claudeCompatibleAcpProviders: (none)");
+    await expect(
+      fixture.host.harness.behavior.callRpc("config.set", {
+        claudeCompatibleAcpProviders: ["claude-code"],
+      }),
+    ).rejects.toThrow(/rpc input validation failed/u);
   });
 
   it("withholds env and proxied health when an enabled account secret is missing", async () => {
