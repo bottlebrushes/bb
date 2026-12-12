@@ -59,6 +59,9 @@ export type CustomAcpAgent = z.infer<typeof customAcpAgentSchema>;
 
 const CUSTOM_AGENT_GLYPH = "Toolbox";
 
+function declaredIcon(name: string): string {
+  return `provider-acp/${name}`;
+}
 export function customAcpAgentDefinition(
   agent: CustomAcpAgent,
   shipped?: AcpAgentDefinition,
@@ -68,7 +71,10 @@ export function customAcpAgentDefinition(
   return {
     id: formatCustomAcpProviderId(agent.id),
     displayName: agent.displayName,
-    icon: CUSTOM_AGENT_GLYPH,
+    icon:
+      agent.id === "jcode" || shipped?.icon
+        ? (shipped?.icon ?? declaredIcon(agent.id))
+        : CUSTOM_AGENT_GLYPH,
     launch: {
       displayName: agent.displayName,
       command: agent.command,

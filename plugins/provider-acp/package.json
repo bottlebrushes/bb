@@ -18,7 +18,8 @@
         "opencode": "./icons/opencode.svg",
         "omp": "./icons/omp.svg",
         "grok": "./icons/grok.svg",
-        "hermes-agent": "./icons/hermes-agent.svg"
+        "hermes-agent": "./icons/hermes-agent.svg",
+        "jcode": "./icons/jcode.svg"
       }
     },
     "server": "./server.ts",
