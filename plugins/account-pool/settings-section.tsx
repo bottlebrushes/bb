@@ -95,7 +95,7 @@ import {
 import { isNonImeKey } from "@/lib/ime-keyboard";
 
 type DialogState =
-  | { kind: "account" | "priority" | "remove"; accountId: string }
+  | { kind: "account" | "priority" | "remove" | "identity"; accountId: string }
   | { kind: "claude-login" | "codex-login"; target: LoginTarget }
   | { kind: "api-key" }
   | null;
@@ -107,6 +107,7 @@ const ACCOUNT_ACTIONS = [
   "priority",
   "refresh",
   "relogin",
+  "identity",
   "remove",
 ] as const;
 
@@ -554,6 +555,15 @@ function AccountRow({
                 Sign in again…
               </DropdownMenuItem>
             ) : null}
+            {account.kind === "api-key" ? (
+              <DropdownMenuItem
+                disabled={pending}
+                onSelect={() => onAction("identity")}
+              >
+                <Icon name="Edit" />
+                Edit name and email…
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
@@ -919,7 +929,8 @@ export function AccountPoolSettings() {
   const [pastedCode, setPastedCode] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [priority, setPriority] = useState("100");
-  const [countdown, setCountdown] = useState(0);
+  const [identityLabel, setIdentityLabel] = useState("");
+  const [identityEmail, setIdentityEmail] = useState("");
   const mounted = useRef(true);
   const threshold =
     config?.switchThreshold ?? DEFAULT_ACCOUNT_POOL_CONFIG.switchThreshold;
@@ -1012,6 +1023,7 @@ export function AccountPoolSettings() {
   const selectedAccount =
     dialog?.kind === "account" ||
     dialog?.kind === "priority" ||
+    dialog?.kind === "identity" ||
     dialog?.kind === "remove"
       ? (accounts.find((account) => account.id === dialog.accountId) ?? null)
       : null;
@@ -1127,6 +1139,12 @@ export function AccountPoolSettings() {
     if (action === "priority") {
       setPriority(String(account.priority));
       setDialog({ kind: "priority", accountId: account.id });
+      return;
+    }
+    if (action === "identity") {
+      setIdentityLabel(account.label);
+      setIdentityEmail(account.email ?? "");
+      setDialog({ kind: "identity", accountId: account.id });
       return;
     }
     if (action === "remove") {
@@ -1551,6 +1569,59 @@ export function AccountPoolSettings() {
               aria-label="Account priority"
               value={priority}
               onChange={(event) => setPriority(event.target.value)}
+            />
+          </DialogFrame>
+        ) : null}
+        {dialog?.kind === "identity" &&
+        selectedAccount !== null &&
+        selectedAccount.kind === "api-key" ? (
+          <DialogFrame
+            title="Edit name and email"
+            footer={
+              <>
+                <span className="flex-1" />
+                <Button variant="outline" onClick={closeDialog}>
+                  Cancel
+                </Button>
+                <Button
+                  disabled={
+                    identityLabel.trim().length === 0 ||
+                    pending.has(`identity-${selectedAccount.id}`)
+                  }
+                  onClick={() =>
+                    void run(`identity-${selectedAccount.id}`, async () => {
+                      await rpc.call("account.update", {
+                        accountId: selectedAccount.id,
+                        label: identityLabel,
+                        email:
+                          identityEmail.trim() === ""
+                            ? null
+                            : identityEmail.trim(),
+                      });
+                      setDialog(null);
+                    })
+                  }
+                >
+                  Save
+                </Button>
+              </>
+            }
+          >
+            <p className="text-sm text-muted-foreground">
+              This name and email are shown for this API-key account. OAuth
+              accounts use the identity from their login.
+            </p>
+            <Input
+              aria-label="Account name"
+              value={identityLabel}
+              onChange={(event) => setIdentityLabel(event.target.value)}
+            />
+            <Input
+              type="email"
+              aria-label="Account email"
+              placeholder="Optional"
+              value={identityEmail}
+              onChange={(event) => setIdentityEmail(event.target.value)}
             />
           </DialogFrame>
         ) : null}

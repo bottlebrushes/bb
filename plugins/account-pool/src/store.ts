@@ -164,6 +164,13 @@ export class AccountStore {
     return this.update(id, (account) => ({ ...account, priority }));
   }
 
+  async setIdentity(
+    id: string,
+    identity: Pick<Account, "label" | "email">,
+  ): Promise<Account | null> {
+    return this.update(id, (account) => ({ ...account, ...identity }));
+  }
+
   async setSubscriptionType(
     id: string,
     subscriptionType: string,

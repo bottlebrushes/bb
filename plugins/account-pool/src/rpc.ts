@@ -5,8 +5,8 @@ import {
   accountPoolConfigSchema,
   accountPoolConfigSetInputSchema,
   accountIdInputSchema,
+  accountIdentityInputSchema,
   accountPriorityInputSchema,
-  accountReorderInputSchema,
   accountSchema,
   accountSummarySchema,
   bypassInputSchema,
@@ -51,6 +51,10 @@ export const accountPoolRpcContract = defineRpcContract({
   },
   "account.setPriority": {
     input: accountPriorityInputSchema,
+    output: z.object({ account: accountSchema.nullable() }).strict(),
+  },
+  "account.update": {
+    input: accountIdentityInputSchema,
     output: z.object({ account: accountSchema.nullable() }).strict(),
   },
   "account.reorder": {
@@ -133,6 +137,9 @@ export function createRpcHandlers(
     }),
     "account.setPriority": async ({ accountId, priority }) => ({
       account: await operations.setPriority(accountId, priority),
+    }),
+    "account.update": async ({ accountId, label, email }) => ({
+      account: await operations.updateIdentity(accountId, { label, email }),
     }),
     "account.refreshUsage": async ({ accountId }) => ({
       account: await operations.refreshUsage(accountId),

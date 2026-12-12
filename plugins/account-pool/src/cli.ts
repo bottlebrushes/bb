@@ -9,8 +9,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import {
   accountAddInputSchema,
   accountIdInputSchema,
+  accountIdentityInputSchema,
   accountPriorityInputSchema,
-  accountReorderInputSchema,
   accountPoolConfigSetInputSchema,
   bypassInputSchema,
   codexLoginPollInputSchema,
@@ -595,6 +595,73 @@ export function registerPoolCli(
               stdout: input.options.json
                 ? json({ ok: true, account })
                 : `Set ${account.label} priority to ${account.priority}.\n`,
+            };
+          },
+        }),
+        "account edit": cliCommand({
+          summary: "Set the name and email shown for an API key account",
+          description:
+            'OAuth accounts take their name and email from the login. Pass --email "" to clear the email.',
+          aliases: ["account update", "account rename"],
+          positionals: [ACCOUNT_ID_POSITIONAL],
+          options: {
+            label: {
+              type: "string",
+              placeholder: "text",
+              aliases: ["name"],
+              description: "Name shown in listings",
+            },
+            email: {
+              type: "string",
+              placeholder: "address",
+              description: "Email shown in listings; an empty value clears it",
+            },
+            json: JSON_OPTION,
+          },
+          run: async (input) => {
+            const label = input.options.label;
+            const rawEmail = input.options.email;
+            if (label === undefined && rawEmail === undefined) {
+              throw new PluginCliError("Pass --label, --email, or both.", {
+                code: "invalid_value",
+              });
+            }
+            const parsed = accountIdentityInputSchema.safeParse({
+              accountId: input.positionals.id,
+              label,
+              email:
+                rawEmail === undefined
+                  ? undefined
+                  : rawEmail.trim() === ""
+                    ? null
+                    : rawEmail,
+            });
+            if (!parsed.success) {
+              throw new PluginCliError(
+                parsed.error.issues
+                  .map((issue) =>
+                    issue.path.length > 0
+                      ? `${issue.path.join(".")}: ${issue.message}`
+                      : issue.message,
+                  )
+                  .join("; "),
+                { code: "invalid_value" },
+              );
+            }
+            const account = await operations.updateIdentity(
+              parsed.data.accountId,
+              { label: parsed.data.label, email: parsed.data.email },
+            );
+            if (account === null) {
+              throw new PluginCliError("Account not found.", {
+                code: "account_not_found",
+              });
+            }
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? json({ ok: true, account })
+                : `Updated ${account.label}${account.email === null ? "" : ` <${account.email}>`} (${account.id}).\n`,
             };
           },
         }),

@@ -271,6 +271,22 @@ export class PoolOperations {
     return account;
   }
 
+  async updateIdentity(
+    id: string,
+    identity: { label?: string; email?: string | null },
+  ): Promise<Account | null> {
+    const account = await this.accounts.get(id);
+    if (account === null) return null;
+    if (account.kind !== "api-key") {
+      throw new Error(
+        `${account.label} signs in with OAuth; its name and email come from the login.`,
+      );
+    }
+    const next = await this.accounts.setIdentity(id, identity);
+    if (next !== null) this.onAccountsChanged();
+    return next;
+  }
+
   async reorder(provider: PoolProvider, accountIds: string[]): Promise<void> {
     await this.accounts.reorder(provider, accountIds);
     this.onAccountsChanged();

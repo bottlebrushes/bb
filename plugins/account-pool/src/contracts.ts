@@ -371,6 +371,17 @@ export const accountPriorityInputSchema = z
   .object({ accountId: z.string().uuid(), priority: z.number().int() })
   .strict();
 
+export const accountIdentityInputSchema = z
+  .object({
+    accountId: z.string().uuid(),
+    label: z.string().trim().min(1).max(200).optional(),
+    email: z.string().trim().email().max(320).nullable().optional(),
+  })
+  .strict()
+  .refine((value) => value.label !== undefined || value.email !== undefined, {
+    message: "Set a name, an email, or both.",
+  });
+
 export const accountReorderInputSchema = z
   .object({
     provider: providerSchema,
